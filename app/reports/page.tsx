@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, ClipboardList, FileDown, Info, Loader2, Paperclip } from "lucide-react";
-import { api, DailyReport, Person } from "../lib/api";
+import { AudioLines, ChevronRight, ClipboardList, FileDown, Info, Loader2, Paperclip } from "lucide-react";
+import { api, DailyReport, Person, SessionAudioSegment } from "../lib/api";
 import { DayDetailModal } from "../components/day-detail-modal";
+import { fmtDuration, SessionAudioModal } from "../components/session-audio-modal";
 import { AttendanceChip, fmtClock, hm, PresenceBadge, presenceOf } from "../components/attendance-status";
 import { Select } from "../components/ui";
 import { DateRangeFilter } from "../components/date-range-filter";
@@ -50,6 +51,7 @@ const REPORT_COLUMNS: ExportColumn<DailyReport>[] = [
   { key: "visits", label: "Visits", value: (r) => r.stats?.visits ?? "" },
   { key: "onboarded", label: "Onboarded", value: (r) => r.stats?.newFarmers ?? "" },
   { key: "sales", label: "Sales", value: (r) => r.stats?.sales ?? "" },
+  { key: "recording", label: "Recording", value: (r) => (r.sessionAudio?.seconds ? fmtDuration(r.sessionAudio.seconds) : "") },
   { key: "report", label: "Daily report", value: (r) => r.dailyReport || "" },
   { key: "expenses", label: "Expenses", value: (r) => r.dailyExpenses || "" },
   { key: "plan", label: "Plan for tomorrow", value: (r) => r.planOfActionTomorrow || "" },
@@ -61,6 +63,10 @@ export default function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
   /** The report open in the details view. Null closes it. */
   const [viewing, setViewing] = useState<{ userId: string; name: string; date: string } | null>(null);
+  /** The day's session recording open for listening. Null closes it. */
+  const [listening, setListening] = useState<{ name: string; date: string; segments: SessionAudioSegment[] } | null>(
+    null
+  );
 
   /** The days shown. Opens on today; empty shows every report. */
   const [from, setFrom] = useState(localToday);
@@ -243,6 +249,7 @@ export default function ReportsPage() {
                 <th className="num">Cash in hand</th>
                 <th>Today&apos;s Expenses</th>
                 <th className="num">Visits</th>
+                <th>Recording</th>
                 <th />
               </tr>
             </thead>
@@ -313,6 +320,22 @@ export default function ReportsPage() {
                     </td>
                     <td className="num">{r.stats ? r.stats.visits : <Dash />}</td>
                     <td>
+                      {r.sessionAudio?.count ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setListening({ name, date: r.date, segments: r.sessionAudio!.segments });
+                          }}
+                          title={`${r.sessionAudio.count} part${r.sessionAudio.count > 1 ? "s" : ""} - listen`}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-brand-950/40"
+                        >
+                          <AudioLines size={13} /> {fmtDuration(r.sessionAudio.seconds)}
+                        </button>
+                      ) : (
+                        <Dash />
+                      )}
+                    </td>
+                    <td>
                       {open ? (
                         <button
                           onClick={(e) => {
@@ -341,6 +364,13 @@ export default function ReportsPage() {
         name={viewing?.name ?? ""}
         date={viewing?.date}
         onClose={() => setViewing(null)}
+      />
+
+      <SessionAudioModal
+        name={listening?.name ?? ""}
+        date={listening?.date ?? ""}
+        segments={listening?.segments ?? null}
+        onClose={() => setListening(null)}
       />
     </div>
   );

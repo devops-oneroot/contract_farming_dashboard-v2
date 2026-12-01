@@ -683,8 +683,28 @@ export type DailyReport = {
     sales: number;
     salesTotal: number;
   };
+  /** The day's audio, START to END, in segments. Admin reads only. */
+  sessionAudio?: {
+    count: number;
+    seconds: number;
+    segments: SessionAudioSegment[];
+  };
   date: string;
   createdAt: string;
+};
+
+/** One segment of a tracked day's audio recording. */
+export type SessionAudioSegment = {
+  _id: string;
+  trackingSession: string;
+  seq: number;
+  startedAt: string;
+  endedAt: string | null;
+  seconds: number;
+  sizeBytes: number;
+  audioUrl: string;
+  /** rotate | pause | end | interrupted | recovered */
+  endReason: string;
 };
 
 export type Visit = {
@@ -2200,6 +2220,8 @@ export const api = {
   getTrackingSession: (id: string) => json<TrackingSession>(`/api/tracking/${id}`),
   /** The session's route snapped to the roads driven; source "none" when unavailable. */
   trackingRoadRoute: (id: string) => json<RoadRoute>(`/api/tracking/${id}/road-route`),
+  /** The day's audio (START to END) uploaded so far, oldest part first. Admin only. */
+  trackingRecordings: (id: string) => json<SessionAudioSegment[]>(`/api/tracking/${id}/recordings`),
 
   /**
    * The place a route point sits in, and the farmers around it.

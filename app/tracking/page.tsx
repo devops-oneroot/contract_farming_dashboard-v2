@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Navigation, Clock, MapPin, CloudRain, PauseCircle } from "lucide-react";
-import { api, NotStartedAgent, Person, TrackingPause, TrackingSession } from "../lib/api";
+import { Navigation, Clock, MapPin, CloudRain, PauseCircle, AudioLines, Loader2 } from "lucide-react";
+import { api, NotStartedAgent, Person, SessionAudioSegment, TrackingPause, TrackingSession } from "../lib/api";
+import { SessionAudioModal } from "../components/session-audio-modal";
 import { PhotoThumb } from "../components/lightbox";
 import { Select } from "../components/ui";
 import { DateRangeFilter } from "../components/date-range-filter";
@@ -106,6 +107,13 @@ export default function TrackingPage() {
   const [open, setOpen] = useState<TrackingSession | null>(null);
   const [openLoading, setOpenLoading] = useState(false);
 
+  // The day's audio, fetched on click so it is always the latest parts the
+  // phone has uploaded - for a running day too, not only once a report exists.
+  const [listening, setListening] = useState<{ name: string; date: string; segments: SessionAudioSegment[] } | null>(
+    null
+  );
+  const [audioLoading, setAudioLoading] = useState<string | null>(null);
+
   useEffect(() => {
     setLoading(true);
     Promise.all([
@@ -146,6 +154,19 @@ export default function TrackingPage() {
       setError(e instanceof Error ? e.message : "Failed to load the route");
     } finally {
       setOpenLoading(false);
+    }
+  };
+
+  const showAudio = async (s: TrackingSession) => {
+    if (audioLoading) return;
+    setAudioLoading(s._id);
+    try {
+      const segments = await api.trackingRecordings(s._id);
+      setListening({ name: s.user?.name || s.userName || "Agent", date: s.startAt, segments });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load the recording");
+    } finally {
+      setAudioLoading(null);
     }
   };
 
@@ -233,6 +254,7 @@ export default function TrackingPage() {
                 <th>Pauses</th>
                 <th>Photos</th>
                 <th>Route</th>
+                <th>Audio</th>
               </tr>
             </thead>
             <tbody>
@@ -397,6 +419,25 @@ export default function TrackingPage() {
                         </button>
                       )}
                     </td>
+                    <td>
+                      {off ? (
+                        <span className="text-xs text-zinc-400">—</span>
+                      ) : (
+                        <button
+                          onClick={() => showAudio(s)}
+                          disabled={audioLoading === s._id}
+                          title="Listen to the day's recording, as uploaded so far"
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-brand-600 hover:underline disabled:opacity-60"
+                        >
+                          {audioLoading === s._id ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <AudioLines size={13} />
+                          )}{" "}
+                          Day audio
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -412,7 +453,7 @@ export default function TrackingPage() {
                     <td>
                       <StatusBadge status="not_started" />
                     </td>
-                    {Array.from({ length: 7 }, (_, i) => (
+                    {Array.from({ length: 8 }, (_, i) => (
                       <td key={i} className="text-zinc-400">
                         —
                       </td>
@@ -456,6 +497,14 @@ export default function TrackingPage() {
           onClose={() => setOpen(null)}
         />
       )}
+
+      {/* The day's audio - the same popup Daily Reports uses. */}
+      <SessionAudioModal
+        name={listening?.name ?? ""}
+        date={listening?.date ?? ""}
+        segments={listening?.segments ?? null}
+        onClose={() => setListening(null)}
+      />
     </div>
   );
 }

@@ -23,10 +23,10 @@ type AnyEntry = StockEntryType | StoreEntryType;
 
 export const TYPE_LABEL: Record<AnyEntry, string> = {
   opening: "Opening count",
-  issue: "Split",
+  issue: "Allocated",
   return: "Returned",
   adjust: "Adjustment",
-  receive: "Stock added",
+  receive: "Received",
 };
 export const TYPE_STYLE: Record<AnyEntry, string> = {
   opening: "bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
@@ -37,7 +37,7 @@ export const TYPE_STYLE: Record<AnyEntry, string> = {
 };
 
 /**
- * One line of a Stat's breakdown: "Central stock … 1,240 pcs". `strong` marks
+ * One line of a Stat's breakdown: "Warehouse … 1,240 pcs". `strong` marks
  * a result line (a total), `divider` starts a new group above it.
  */
 export type StatRow = { label: string; value: string; tone?: "good" | "bad" | "muted"; strong?: boolean; divider?: boolean };
@@ -211,7 +211,7 @@ export function ActionBtn({
   );
 }
 
-/** Who an entry is for: one field person, or the in-charge's central store. */
+/** Who an entry is for: one field person, or the Warehouse. */
 export type EntryTarget = { kind: "staff"; id: string; name: string } | { kind: "store" };
 
 type Draft = { key: number; product: string; variant: string; qty: string };
@@ -219,16 +219,16 @@ type Draft = { key: number; product: string; variant: string; qty: string };
 const HELP: Record<AnyEntry, string> = {
   opening:
     "What they are holding right now, from a physical count. Sales from this date on are subtracted automatically.",
-  issue: "Stock handed to them from central stock. Cannot be more than central stock holds.",
-  return: "Stock they handed back. It goes back into central stock. Cannot be more than they hold.",
+  issue: "Stock allocated to them from the Warehouse. Cannot be more than the Warehouse holds.",
+  return: "Stock they handed back. It goes back into the Warehouse. Cannot be more than they hold.",
   adjust:
     "Damaged, lost or a recount difference. Use a minus number to take away (e.g. -2). A reason is required.",
-  receive: "Stock delivered into central stock - a purchase, a delivery from the company or a transfer in.",
+  receive: "Stock delivered into the Warehouse - a purchase, a delivery from the company or a transfer in.",
 };
 
 /**
  * Record stock moving, several products at once: given to a field person,
- * taken back, counted or corrected - or received into the central store.
+ * taken back, counted or corrected - or received into the Warehouse.
  */
 export function EntryDialog({
   target,
@@ -293,7 +293,7 @@ export function EntryDialog({
       <div className="modal-panel sm:max-w-2xl">
         <div className="flex items-start gap-3 border-b border-zinc-100 px-4 py-4 sm:px-5 dark:border-zinc-900">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold">{target.kind === "store" ? "Central stock entry" : "Stock entry"}</h2>
+            <h2 className="text-lg font-semibold">{target.kind === "store" ? "Warehouse entry" : "Stock entry"}</h2>
             <p className="truncate text-xs text-zinc-500">{target.kind === "store" ? "Stock in-charge's store" : target.name}</p>
           </div>
           <button onClick={onClose} className="ml-auto shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900">

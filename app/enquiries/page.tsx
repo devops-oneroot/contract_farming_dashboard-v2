@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Banana, Clock, Droplets, FlaskConical, MessageSquareText, History, Landmark, Search, ShieldCheck, Tractor, UserCog, UserPlus, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Banana, Clock, Droplets, FilterX, FlaskConical, MessageSquareText, History, Landmark, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
 
-import { api, type EnquiryAnswers, type EnquiryAssignee, type EnquiryCategory, type EnquiryRow } from "../lib/api";
+import { api, type EnquiryAnswers, type EnquiryAssignee, type EnquiryCategory, type EnquiryCrop, type EnquiryRow } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
+import { Select } from "../components/ui";
 
 const PAGE_SIZE = 20;
 
@@ -292,35 +293,57 @@ function DepartmentSummary({ rows, categories }: { rows: EnquiryRow[]; categorie
     drip: itemCounts(yes.drip, (r) => r.enquiry.dripParts, DRIP_PARTS),
   };
 
+  const shown = DEPARTMENTS.filter((d) => categories.includes(d.key));
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {DEPARTMENTS.filter((d) => categories.includes(d.key)).map((d) => {
+    // Even, compact cards; the breakdown lives in a popover on hover so every
+    // card is the same size. auto-rows-fr makes all rows equal height too.
+    <div className="grid shrink-0 auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+      {shown.map((d) => {
         const Icon = d.icon;
         const list = items[d.key];
+        const n = yes[d.key].length;
         return (
-          <div key={d.key} className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-            <div className="flex items-center gap-3">
-              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${d.tint}`}>
-                <Icon size={20} />
+          <div
+            key={d.key}
+            className="group relative flex h-full flex-col rounded-xl border border-zinc-200 bg-white p-3 transition hover:border-brand-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-brand-500/40"
+          >
+            <div className="flex items-start gap-2">
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${d.tint}`}>
+                <Icon size={18} />
               </span>
-              <div className="min-w-0 flex-1 truncate font-semibold">{d.label}</div>
-              <div className="text-right">
-                <div className="text-2xl font-semibold tabular-nums leading-none">{yes[d.key].length}</div>
-                <div className="mt-0.5 text-[11px] uppercase tracking-wide text-zinc-500">
-                  {yes[d.key].length === 1 ? "lead" : "leads"}
-                </div>
+              <div className="ml-auto text-right">
+                <div className="text-xl font-semibold tabular-nums leading-none">{n}</div>
+                <div className="text-[10px] uppercase tracking-wide text-zinc-500">{n === 1 ? "lead" : "leads"}</div>
               </div>
             </div>
-            {list && (
-              <ul className="mt-3 space-y-1 border-t border-zinc-100 pt-3 text-sm dark:border-zinc-900">
-                {list.map((it) => (
-                  <li key={it.label} className="flex items-center justify-between">
-                    <span className={it.n ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-400"}>{it.label}</span>
-                    <span className={`tabular-nums ${it.n ? "font-semibold" : "text-zinc-400"}`}>{it.n}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="mt-2 line-clamp-2 text-sm font-semibold leading-tight">{d.label}</div>
+
+            {/* Hover detail popover: the item breakdown, or a short summary. */}
+            <div className="pointer-events-none absolute left-0 right-0 top-full z-30 mt-1 hidden rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-xl group-hover:block dark:border-zinc-700 dark:bg-zinc-900">
+              <div className="mb-2 flex items-center gap-2 border-b border-zinc-100 pb-2 dark:border-zinc-800">
+                <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${d.tint}`}>
+                  <Icon size={14} />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{d.label}</span>
+                <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                  {n} {n === 1 ? "lead" : "leads"}
+                </span>
+              </div>
+              {list ? (
+                <ul className="space-y-1">
+                  {list.map((it) => (
+                    <li key={it.label} className="flex items-center justify-between gap-3">
+                      <span className={it.n ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-400"}>{it.label}</span>
+                      <span className={`tabular-nums ${it.n ? "font-semibold" : "text-zinc-400"}`}>{it.n}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-zinc-500">
+                  {n === 0 ? "No farmer has asked about this yet." : `${n} ${n === 1 ? "farmer is" : "farmers are"} interested in ${d.label.toLowerCase()}.`}
+                </p>
+              )}
+            </div>
           </div>
         );
       })}
@@ -375,6 +398,25 @@ function HistoryDialog({ row, onClose }: { row: EnquiryRow; onClose: () => void 
             <p className="truncate text-sm text-zinc-500">
               {[row.mobile, [row.village, row.taluk, row.district].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
             </p>
+            {(row.crops.length > 0 || row.acres != null) && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {row.acres != null && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                    <Ruler size={11} /> {fmtAcres(row.acres)} land
+                  </span>
+                )}
+                {row.crops.map((c, i) => (
+                  <span
+                    key={`${c.name}-${i}`}
+                    title={cropLine(c)}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  >
+                    <Sprout size={11} /> {cropLabel(c.name)}
+                    {c.area != null && <span className="font-normal opacity-80">· {c.area % 1 === 0 ? c.area : c.area.toFixed(1)}ac</span>}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -440,6 +482,73 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
+/** A crop name tidied for display: "banana_tissue" -> "Banana tissue". */
+const cropLabel = (name: string) =>
+  name.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\w/, (c) => c.toUpperCase()) || "Crop";
+
+const fmtAcres = (a: number | null) => (a == null ? null : `${a % 1 === 0 ? a : a.toFixed(2)} ac`);
+
+/** One crop as a readable line, e.g. "Banana · Grand Naine · 2 ac · Contract". */
+function cropLine(c: EnquiryCrop) {
+  const bits = [cropLabel(c.name)];
+  if (c.variety) bits.push(c.variety);
+  if (c.area != null) bits.push(`${c.area % 1 === 0 ? c.area : c.area.toFixed(2)} ac`);
+  if (c.farmingType) bits.push(c.farmingType === "contract" ? "Contract" : "Regular");
+  return bits.join(" · ");
+}
+
+/** The crops a farmer grows, as chips: the first few, then "+N". */
+function CropChips({ crops, limit = 2 }: { crops: EnquiryCrop[]; limit?: number }) {
+  if (!crops.length) return <span className="text-xs text-zinc-400">—</span>;
+  const shown = crops.slice(0, limit);
+  const rest = crops.length - shown.length;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {shown.map((c, i) => (
+        <span
+          key={`${c.name}-${i}`}
+          title={cropLine(c)}
+          className="inline-flex max-w-[11rem] items-center gap-1 truncate rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+        >
+          <Sprout size={11} className="shrink-0" />
+          <span className="truncate">{cropLabel(c.name)}</span>
+          {c.area != null && <span className="shrink-0 font-normal text-emerald-600/80 dark:text-emerald-400/80">{c.area % 1 === 0 ? c.area : c.area.toFixed(1)}ac</span>}
+        </span>
+      ))}
+      {rest > 0 && (
+        <span
+          title={crops.slice(limit).map(cropLine).join("\n")}
+          className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+        >
+          +{rest}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A farmer's total land, or a dash. */
+function LandCell({ acres }: { acres: number | null }) {
+  const label = fmtAcres(acres);
+  if (!label) return <span className="text-xs text-zinc-400">—</span>;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium tabular-nums">
+      <Ruler size={12} className="text-zinc-400" />
+      {label}
+    </span>
+  );
+}
+
+/** Which department a farmer said Yes to (for the department filter). */
+const SAID_YES: Record<EnquiryCategory, (e: EnquiryAnswers) => boolean> = {
+  tractor: (e) => e.tractorImplements === true || e.implements.length > 0,
+  drip: (e) => e.dripIrrigation === true,
+  insurance: (e) => e.insurance === true,
+  kcc: (e) => e.kccLowCost === true,
+  chemicals: (e) => e.chemicals === true,
+  banana: (e) => e.bananaTissueCulture === true,
+};
+
 /**
  * Enquiries - farmers who said Yes to an enquiry department (tractor
  * implements, drip irrigation, insurance, KCC low cost). Each user sees the
@@ -493,7 +602,62 @@ export default function EnquiriesPage() {
     };
   }, [search, reloadKey]);
 
-  const { pageItems, pager } = usePaged(rows, PAGE_SIZE, search);
+  // Filters, all applied in the browser over the loaded rows.
+  const [dept, setDept] = useState<"" | EnquiryCategory>("");
+  const [district, setDistrict] = useState("");
+  const [taluk, setTaluk] = useState("");
+  const [crop, setCrop] = useState("");
+  const [assign, setAssign] = useState<"" | "assigned" | "unassigned" | "land" | "noland">("");
+
+  // Options come from what is loaded, so they only ever offer real values.
+  const districts = useMemo(
+    () => [...new Set(rows.map((r) => r.district).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [rows]
+  );
+  const taluks = useMemo(
+    () =>
+      [...new Set(rows.filter((r) => !district || r.district === district).map((r) => r.taluk).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [rows, district]
+  );
+  const crops = useMemo(
+    () => [...new Set(rows.flatMap((r) => r.crops.map((c) => cropLabel(c.name))).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [rows]
+  );
+
+  // A taluk no longer offered (its district changed, or a search narrowed the
+  // rows) falls back to "all" without being stored stale - no reset effect.
+  const activeTaluk = taluk && taluks.includes(taluk) ? taluk : "";
+
+  const filtered = useMemo(
+    () =>
+      rows.filter((r) => {
+        if (dept && !SAID_YES[dept](r.enquiry)) return false;
+        if (district && r.district !== district) return false;
+        if (activeTaluk && r.taluk !== activeTaluk) return false;
+        if (crop && !r.crops.some((c) => cropLabel(c.name) === crop)) return false;
+        const assigned = (r.assignedTo ?? []).length > 0;
+        if (assign === "assigned" && !assigned) return false;
+        if (assign === "unassigned" && assigned) return false;
+        if (assign === "land" && r.acres == null) return false;
+        if (assign === "noland" && r.acres != null) return false;
+        return true;
+      }),
+    [rows, dept, district, activeTaluk, crop, assign]
+  );
+
+  const activeFilters = [dept, district, activeTaluk, crop, assign].filter(Boolean).length;
+  const clearFilters = () => {
+    setDept("");
+    setDistrict("");
+    setTaluk("");
+    setCrop("");
+    setAssign("");
+  };
+
+  const filterKey = `${search}|${dept}|${district}|${activeTaluk}|${crop}|${assign}`;
+  const { pageItems, pager, total } = usePaged(filtered, PAGE_SIZE, filterKey);
 
   // A notification clicked while already on this page: open that farmer's history.
   const rowsRef = useRef(summaryRows);
@@ -510,8 +674,8 @@ export default function EnquiriesPage() {
   }, []);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start gap-3">
+    <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex shrink-0 flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-2 text-xl font-semibold">
             <MessageSquareText size={20} className="text-brand-600" /> Enquiries
@@ -537,45 +701,115 @@ export default function EnquiriesPage() {
 
       <DepartmentSummary rows={summaryRows} categories={categories} />
 
-      <div className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700">
-        <Search size={15} className="text-zinc-400" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name, mobile or place"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-        />
+      {/* Search + filters on every dimension. */}
+      <div className="shrink-0 space-y-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700">
+          <Search size={15} className="text-zinc-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name, mobile or place"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-zinc-400 hover:text-zinc-600">
+              <X size={15} />
+            </button>
+          )}
+        </div>
+        {/* Compact, fixed-width filters that pack onto one line and never
+            stretch to fill the row; two per row on a phone. */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,11rem))]">
+          <Select
+            aria-label="Department"
+            value={dept}
+            onValueChange={(v) => setDept(v as "" | EnquiryCategory)}
+            options={[{ value: "", label: "All departments" }, ...categories.map((c) => ({ value: c, label: LABEL[c] }))]}
+          />
+          <Select
+            aria-label="District"
+            value={district}
+            onValueChange={(v) => {
+              setDistrict(v);
+              setTaluk("");
+            }}
+            isSearch
+            options={[{ value: "", label: "All districts" }, ...districts.map((d) => ({ value: d, label: d }))]}
+          />
+          <Select
+            aria-label="Taluk"
+            value={activeTaluk}
+            onValueChange={setTaluk}
+            isSearch
+            options={[{ value: "", label: "All taluks" }, ...taluks.map((t) => ({ value: t, label: t }))]}
+          />
+          <Select
+            aria-label="Crop"
+            value={crop}
+            onValueChange={setCrop}
+            isSearch
+            options={[{ value: "", label: "All crops" }, ...crops.map((c) => ({ value: c, label: c }))]}
+          />
+          <Select
+            aria-label="Assignment and land"
+            value={assign}
+            onValueChange={(v) => setAssign(v as typeof assign)}
+            options={[
+              { value: "", label: "Any status" },
+              { value: "assigned", label: "Assigned" },
+              { value: "unassigned", label: "Not assigned" },
+              { value: "land", label: "Land recorded" },
+              { value: "noland", label: "No land recorded" },
+            ]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+          <span className="font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
+            {filtered.length} {filtered.length === 1 ? "farmer" : "farmers"}
+            {filtered.length !== rows.length && ` of ${rows.length}`}
+          </span>
+          {activeFilters > 0 && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+            >
+              <FilterX size={12} /> Clear {activeFilters} filter{activeFilters === 1 ? "" : "s"}
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <div className="relative min-h-64 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+      {/* .table-wrap: fills the rest of the window and scrolls inside itself,
+          under a header pinned to the top - the page never scrolls as a whole. */}
+      <div className="table-wrap relative">
         {/* Loading: a spinner centred over the table. */}
         <LoadingOverlay show={loading} />
-        <table className="w-full text-sm">
-          <thead className="bg-zinc-50 text-left text-xs text-zinc-500 dark:bg-zinc-900/50">
+        <table className="w-full border-collapse text-sm">
+          <thead>
             <tr>
-              <th className="px-3 py-2 font-medium">Farmer</th>
-              <th className="px-3 py-2 font-medium">Place</th>
-              {categories.map((c) => (
-                <th key={c} className="px-3 py-2 font-medium">
-                  {LABEL[c]}
-                </th>
-              ))}
-              <th className="px-3 py-2 font-medium">Enquiry by</th>
-              <th className="px-3 py-2 font-medium">Assigned to</th>
-              <th className="px-3 py-2 font-medium">Onboarded by</th>
-              <th className="px-3 py-2 font-medium">Date</th>
+              {["Farmer", "Place", "Crops", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date"].map(
+                (h, i) => (
+                  <th
+                    key={`${h}-${i}`}
+                    className="sticky top-0 z-10 h-11 whitespace-nowrap bg-zinc-50 px-3 text-left align-middle text-xs font-semibold uppercase tracking-wide text-zinc-500 shadow-[inset_0_-1px_0_var(--color-zinc-200)] dark:bg-zinc-900 dark:text-zinc-400 dark:shadow-[inset_0_-1px_0_var(--color-zinc-800)]"
+                  >
+                    {h}
+                  </th>
+                )
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
             {loading ? null : pageItems.length === 0 ? (
               <tr>
-                <td colSpan={6 + categories.length} className="py-10 text-center text-zinc-500">
+                <td colSpan={8 + categories.length} className="py-10 text-center text-zinc-500">
                   {categories.length === 0
                     ? "No enquiry department is assigned to you yet."
-                    : search
-                      ? "No enquiries match this search."
+                    : search || activeFilters > 0
+                      ? "No enquiries match these filters."
                       : "No farmer enquiries yet."}
                 </td>
               </tr>
@@ -593,6 +827,12 @@ export default function EnquiriesPage() {
                   </td>
                   <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">
                     {[r.village, r.taluk, r.district].filter(Boolean).join(", ") || "-"}
+                  </td>
+                  <td className="px-3 py-2">
+                    <CropChips crops={r.crops} />
+                  </td>
+                  <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">
+                    <LandCell acres={r.acres} />
                   </td>
                   {categories.map((c) => (
                     <td key={c} className="px-3 py-2">
@@ -643,7 +883,7 @@ export default function EnquiriesPage() {
           </tbody>
         </table>
       </div>
-      {!loading && rows.length > PAGE_SIZE && <Pagination {...pager} noun="farmers" />}
+      {!loading && total > 0 && <Pagination {...pager} noun="farmers" alwaysShow className="shrink-0" />}
     </div>
   );
 }

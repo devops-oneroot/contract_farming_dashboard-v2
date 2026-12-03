@@ -50,7 +50,7 @@ const pcs = (n: number) => `${qty(n)} pc${Math.round(Math.abs(n)) === 1 ? "" : "
 const signed = (n: number) => (n > 0 ? `+${qty(n)}` : n < 0 ? `−${qty(-n)}` : "0");
 const pctOf = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
-/** A central stock line's state: out, running low (≤ 20% of what came in) or fine. */
+/** A Warehouse line's state: out, running low (≤ 20% of what came in) or fine. */
 function lineStatus(l: { inStore: number; received: number; adjusted: number }) {
   if (l.inStore <= 0) return "out" as const;
   const inflow = l.received + l.adjusted;
@@ -69,7 +69,7 @@ type PeopleSort = "name" | "inHand" | "value" | "sold" | "amount" | "through";
 /**
  * The Stock, run by the Stock in-charge.
  *
- * Overview: what central stock holds, product by product, and the latest
+ * Overview: what the Warehouse holds, product by product, and the latest
  * movements. Field persons: each salesperson's allocated, sold, in hand and
  * sales amount, a name opening their own page. Stock history: every delivery,
  * issue (to whom, what, how many), return, correction and sale, filterable.
@@ -94,7 +94,7 @@ function StockPortal() {
   const [kinds, setKinds] = useState<StockHistory["totals"]>({});
   /** Per product: given to which field person, sold, in hand. */
   const [byProduct, setByProduct] = useState<ProductStockRow[]>([]);
-  /** The central stock line whose field split is shown beside it; "all" = every product. */
+  /** The Warehouse line whose field allocation is shown beside it; "all" = every product. */
   const [picked, setPicked] = useState<string>("all");
   const [entry, setEntry] = useState<{ target: EntryTarget; type: "receive" | "adjust" | "issue" | "opening" } | null>(null);
   const [distributing, setDistributing] = useState(false);
@@ -308,7 +308,7 @@ function StockPortal() {
         
         <div className="flex flex-wrap gap-2 ml-auto">
           {perm.add && <ActionBtn primary onClick={() => setEntry({ target: { kind: "store" }, type: "receive" })} icon={<Plus size={14} />} label="Add Stock" />}
-          {perm.add && <ActionBtn primary onClick={() => setDistributing(true)} icon={<Split size={14} />} label="Split Stock" />}
+          {perm.add && <ActionBtn primary onClick={() => setDistributing(true)} icon={<Split size={14} />} label="Allocate Stock" />}
           {perm.edit && <ActionBtn onClick={() => setEntry({ target: { kind: "store" }, type: "adjust" })} icon={<SlidersHorizontal size={14} />} label="Adjust Stock" />}
         </div>
       </div>
@@ -322,7 +322,7 @@ function StockPortal() {
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold leading-tight">Stock</h2>
           <p className="text-xs text-zinc-500">
-            Receive stock into central stock, distribute it to salespeople, and follow every movement.
+            Receive stock into the Warehouse, allocate it to salespeople, and follow every movement.
           </p>
         </div>
         
@@ -344,16 +344,16 @@ function StockPortal() {
             label="Total current stock"
             value={`${qty(totalUnits)} pcs`}
             hint={`${inr(totalValue)} at catalog price`}
-            bar={{ pct: pctOf(store.totals.units, totalUnits), label: "still in central stock" }}
-            about="Everything OneRoot holds right now: what is in central stock plus what field staff are carrying."
+            bar={{ pct: pctOf(store.totals.units, totalUnits), label: "still in the Warehouse" }}
+            about="Everything OneRoot holds right now: what is in the Warehouse plus what field staff are carrying."
             rows={[
-              { label: "In central stock", value: `${pcs(store.totals.units)} · ${Math.round(pctOf(store.totals.units, totalUnits) * 100)}%` },
+              { label: "In the Warehouse", value: `${pcs(store.totals.units)} · ${Math.round(pctOf(store.totals.units, totalUnits) * 100)}%` },
               { label: "With field staff", value: `${pcs(field.units)} · ${Math.round(pctOf(field.units, totalUnits) * 100)}%` },
               { label: "Total", value: pcs(totalUnits), strong: true },
-              { label: "Central stock value", value: inr(store.totals.value), divider: true },
+              { label: "Warehouse value", value: inr(store.totals.value), divider: true },
               { label: "Field staff stock value", value: inr(field.value) },
               { label: "Total value", value: inr(totalValue), strong: true },
-              { label: "Products in central stock", value: qty(store.totals.products), divider: true },
+              { label: "Products in the Warehouse", value: qty(store.totals.products), divider: true },
               { label: "In stock", value: qty(statusCount.ok), tone: "good" },
               { label: "Running low (≤ 20% left)", value: qty(statusCount.low), tone: statusCount.low ? "bad" : undefined },
               { label: "Out of stock", value: qty(statusCount.out), tone: statusCount.out ? "bad" : undefined },
@@ -375,7 +375,7 @@ function StockPortal() {
             value={`${qty(store.totals.received)} pcs`}
             hint={store.since ? `since ${fmtDate(store.since)}` : "nothing received yet"}
             bar={{ pct: pctOf(store.totals.issued - k("return").qty, store.totals.received), label: "sent out to field staff" }}
-            about="Every piece delivered into central stock with Add Stock, and where it has gone since."
+            about="Every piece delivered into the Warehouse with Add Stock, and where it has gone since."
             align="right"
             rows={[
               { label: "Received (Add Stock)", value: pcs(store.totals.received), strong: true },
@@ -385,10 +385,10 @@ function StockPortal() {
                 value: k("receive").entries ? pcs(store.totals.received / k("receive").entries) : "—",
               },
               { label: "First received", value: store.since ? fmtDate(store.since) : "—" },
-              { label: "Split to staff", value: `−${qty(store.totals.issued)}`, divider: true },
+              { label: "Allocated to staff", value: `−${qty(store.totals.issued)}`, divider: true },
               { label: "Returned by staff", value: `+${qty(Math.abs(k("return").qty))}`, tone: "good" },
-              { label: "Central adjustments", value: signed(k("store_adjust").qty), tone: k("store_adjust").qty < 0 ? "bad" : undefined },
-              { label: "Left in central stock", value: pcs(store.totals.units), strong: true },
+              { label: "Warehouse corrections", value: signed(k("store_adjust").qty), tone: k("store_adjust").qty < 0 ? "bad" : undefined },
+              { label: "Left in the Warehouse", value: pcs(store.totals.units), strong: true },
               {
                 label: "Net sent out to staff",
                 value: `${pcs(store.totals.issued - Math.abs(k("return").qty))} · ${Math.round(pctOf(store.totals.issued - Math.abs(k("return").qty), store.totals.received) * 100)}%`,
@@ -404,11 +404,11 @@ function StockPortal() {
             value={`${qty(field.allocated)} pcs`}
             hint={`across ${field.started} field person${field.started === 1 ? "" : "s"}`}
             bar={{ pct: pctOf(field.sold, field.allocated), label: "of allocated stock sold" }}
-            about="Everything handed to field staff - split from central stock or counted as their opening stock - less what came back."
+            about="Everything handed to field staff - allocated from the Warehouse or counted as their opening stock - less what came back."
             rows={[
-              { label: "Split to staff", value: `+${qty(Math.abs(k("issue").qty))} · ${qty(k("issue").entries)} entries` },
+              { label: "Allocated to staff", value: `+${qty(Math.abs(k("issue").qty))} · ${qty(k("issue").entries)} entries` },
               { label: "Opening counts", value: `+${qty(Math.abs(k("opening").qty))}` },
-              { label: "Returned to central", value: `−${qty(Math.abs(k("return").qty))}` },
+              { label: "Returned to Warehouse", value: `−${qty(Math.abs(k("return").qty))}` },
               { label: "Staff adjustments", value: signed(k("adjust").qty), tone: k("adjust").qty < 0 ? "bad" : undefined },
               { label: "Allocated", value: pcs(field.allocated), strong: true },
               { label: "Field persons counting", value: `${field.started} of ${rows.length}`, divider: true },
@@ -478,7 +478,7 @@ function StockPortal() {
         <LoadingBlock />
       ) : null)}
 
-      {/* ---- Overview: central stock + recent movements ---- */}
+      {/* ---- Overview: Warehouse + recent movements ---- */}
       {tab === "overview" && store && (
         // A 2 x 2 grid of full-height cards; the page scrolls, and each card
         // scrolls its own list inside.
@@ -487,7 +487,7 @@ function StockPortal() {
           <div className="card flex min-h-0 flex-col overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <Warehouse size={16} className="text-brand-600" /> Central stock
+                <Warehouse size={16} className="text-brand-600" /> Warehouse
                 <span className="font-normal text-zinc-500">· {storeLines.length}</span>
               </h3>
               <div className="relative w-full sm:w-44">
@@ -526,7 +526,7 @@ function StockPortal() {
             {storeLines.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
                 <PackageOpen size={26} className="text-zinc-400" />
-                No central stock yet. Use <b>Add Stock</b> to record what you hold.
+                Nothing in the Warehouse yet. Use <b>Add Stock</b> to record what you hold.
               </div>
             ) : (
               <div className="scroll-thin min-h-0 flex-1 overflow-auto">
@@ -536,7 +536,7 @@ function StockPortal() {
                     <tr>
                       <th>Product</th>
                       <th className="num">Added</th>
-                      <th className="num">Split</th>
+                      <th className="num">Allocated</th>
                       <th className="num">Sold</th>
                       <th className="num">With staff</th>
                       <th className="num">In stock</th>
@@ -651,7 +651,7 @@ function StockPortal() {
                   ["Given to staff", pcs(pickedField?.allocated ?? 0)],
                   ["Sold", `${pcs(pickedField?.sold ?? 0)} · ${Math.round(pctOf(pickedField?.sold ?? 0, pickedField?.allocated ?? 0) * 100)}%`],
                   ["In hand (staff)", pcs(pickedField?.inHand ?? 0)],
-                  ["In central stock", pcs(pickedLine.inStore)],
+                  ["In the Warehouse", pcs(pickedLine.inStore)],
                 ].map(([label, value], i) => (
                   <div key={label} className={`bg-white px-3 py-2 dark:bg-zinc-950 ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
                     <div className="text-zinc-500">{label}</div>
@@ -663,7 +663,7 @@ function StockPortal() {
             {!pickedField || pickedField.holders.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
                 <Users size={26} className="text-zinc-400" />
-                {pickedLine ? "Not split to any field person yet." : "Pick a product to see who has it."}
+                {pickedLine ? "Not allocated to any field staff yet." : "Pick a product to see who has it."}
               </div>
             ) : (
               <div className="scroll-thin min-h-0 flex-1 overflow-auto">

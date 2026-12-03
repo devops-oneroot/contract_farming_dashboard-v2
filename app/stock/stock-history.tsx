@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, ClipboardCheck, History, PackagePlus, ShoppingCart, SlidersHorizontal, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ClipboardCheck, History, PackagePlus, PenLine, ShoppingCart, SlidersHorizontal, Undo2, Warehouse, type LucideIcon } from "lucide-react";
 
 import { api, type Product, type StockHistory, type StockHistoryEntry, type StockHistoryKind } from "../lib/api";
 import { Select } from "../components/ui";
@@ -20,22 +20,22 @@ export const KIND_META: Record<
   { label: string; short: string; icon: LucideIcon; tone: string; sign: 1 | -1 }
 > = {
   receive: {
-    label: "Stock added to central stock",
-    short: "Added",
+    label: "Received into Warehouse",
+    short: "Received",
     icon: ArrowDownToLine,
     tone: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:ring-indigo-900",
     sign: 1,
   },
   store_adjust: {
-    label: "Central stock adjusted",
-    short: "Central adjust",
+    label: "Warehouse correction",
+    short: "Warehouse fix",
     icon: SlidersHorizontal,
     tone: "bg-zinc-100 text-zinc-700 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-800",
     sign: 1,
   },
   issue: {
-    label: "Split to salesperson",
-    short: "Split",
+    label: "Allocated to salesperson",
+    short: "Allocated",
     icon: ArrowUpFromLine,
     tone: "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:ring-blue-900",
     sign: 1,
@@ -48,14 +48,14 @@ export const KIND_META: Record<
     sign: 1,
   },
   return: {
-    label: "Returned to central stock",
+    label: "Returned to Warehouse",
     short: "Returned",
     icon: Undo2,
     tone: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
     sign: -1,
   },
   adjust: {
-    label: "Salesperson stock adjusted",
+    label: "Salesperson stock correction",
     short: "Adjusted",
     icon: SlidersHorizontal,
     tone: "bg-zinc-100 text-zinc-700 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-800",
@@ -70,6 +70,33 @@ export const KIND_META: Record<
   },
 };
 
+/** The warehouse as a place, used in the From → To flow. */
+const WAREHOUSE = "Warehouse";
+
+/**
+ * Where the stock moved FROM and TO, so each entry reads as a clear hand-off.
+ * `correction` means it is a count fix in one place, not a transfer.
+ */
+export function flowOf(e: StockHistoryEntry): { from: string; to: string; correction?: boolean } {
+  const who = e.staff?.name ?? "a salesperson";
+  switch (e.kind) {
+    case "receive":
+      return { from: "Supplier", to: WAREHOUSE };
+    case "store_adjust":
+      return { from: WAREHOUSE, to: WAREHOUSE, correction: true };
+    case "issue":
+      return { from: WAREHOUSE, to: who };
+    case "opening":
+      return { from: "Opening count", to: who };
+    case "return":
+      return { from: who, to: WAREHOUSE };
+    case "adjust":
+      return { from: who, to: who, correction: true };
+    case "sale":
+      return { from: who, to: e.buyer || "Walk-in buyer" };
+  }
+}
+
 const KIND_ORDER: StockHistoryKind[] = ["receive", "issue", "return", "sale", "opening", "adjust", "store_adjust"];
 
 const item = (e: StockHistoryEntry) => `${e.name}${e.unit ? ` (${e.unit})` : ""}`;
@@ -80,20 +107,94 @@ export function sentence(e: StockHistoryEntry) {
   const who = e.staff?.name ?? "a salesperson";
   switch (e.kind) {
     case "receive":
-      return `Added ${pcs(e.qty)} of ${item(e)} to central stock`;
+      return `Received ${pcs(e.qty)} of ${item(e)} into the Warehouse`;
     case "store_adjust":
-      return `Central stock ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
+      return `Warehouse ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
     case "issue":
-      return `Split ${pcs(e.qty)} of ${item(e)} to ${who}`;
+      return `Allocated ${pcs(e.qty)} of ${item(e)} to ${who}`;
     case "opening":
       return `Opening count of ${pcs(e.qty)} of ${item(e)} for ${who}`;
     case "return":
-      return `${who} returned ${pcs(e.qty)} of ${item(e)} to central stock`;
+      return `${who} returned ${pcs(e.qty)} of ${item(e)} to the Warehouse`;
     case "adjust":
       return `${who}'s stock ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
     case "sale":
       return `${who} sold ${pcs(e.qty)} of ${item(e)}${e.buyer ? ` to ${e.buyer}` : ""}`;
   }
+}
+
+/**
+ * Who performed the entry, as a clear chip: allocations, returns and receipts
+ * are recorded by a dashboard user; sales by the salesperson in the app.
+ */
+function ByChip({ e }: { e: StockHistoryEntry }) {
+  const verb =
+    e.kind === "issue"
+      ? "Allocated by"
+      : e.kind === "return"
+        ? "Returned by"
+        : e.kind === "sale"
+          ? "Sold by"
+          : e.kind === "receive"
+            ? "Received by"
+            : e.kind === "opening"
+              ? "Counted by"
+              : "Changed by";
+  const who = e.kind === "sale" ? (e.staff?.name ? `${e.staff.name} · in the app` : "the app") : e.by?.name || e.by?.mobile || "";
+  if (!who) return null;
+  return (
+    <span
+      className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded-full bg-zinc-100 px-1.5 py-px text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+      title={`${verb} ${who}`}
+    >
+      <PenLine size={10} className="shrink-0" />
+      <span className="truncate">
+        {verb} {who}
+      </span>
+    </span>
+  );
+}
+
+/** The From → To flow as chips, so "who to who" is clear at a glance. */
+function Flow({ e }: { e: StockHistoryEntry }) {
+  const f = flowOf(e);
+  const chip = (text: string, kind: "warehouse" | "person" | "buyer" | "muted") => {
+    const tone =
+      kind === "warehouse"
+        ? "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:ring-indigo-900"
+        : kind === "person"
+          ? "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:ring-blue-900"
+          : kind === "buyer"
+            ? "bg-green-50 text-green-700 ring-green-200 dark:bg-green-950/40 dark:text-green-300 dark:ring-green-900"
+            : "bg-zinc-100 text-zinc-600 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-zinc-800";
+    return (
+      <span className={`inline-flex max-w-[12rem] items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${tone}`}>
+        {kind === "warehouse" && <Warehouse size={11} className="shrink-0" />}
+        <span className="truncate">{text}</span>
+      </span>
+    );
+  };
+  const kindOf = (name: string): "warehouse" | "person" | "buyer" | "muted" => {
+    if (name === WAREHOUSE) return "warehouse";
+    if (name === "Supplier" || name === "Opening count") return "muted";
+    if (e.kind === "sale" && name === f.to) return "buyer";
+    return "person";
+  };
+  if (f.correction) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        {chip(f.from, kindOf(f.from))}
+        <span className="text-[11px] text-zinc-400">correction</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {chip(f.from, kindOf(f.from))}
+      <ArrowRight size={13} className="shrink-0 text-zinc-400" />
+      {chip(f.to, kindOf(f.to))}
+    </span>
+  );
 }
 
 const dayKey = (iso: string) => {
@@ -118,8 +219,8 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hou
 const PAGE = 50;
 
 /**
- * The full stock history: every delivery into central stock, every issue to a
- * salesperson (to whom, what, how many), returns, corrections and sales, by
+ * The full stock history: every delivery into the Warehouse, every allocation
+ * to a salesperson (to whom, what, how many), returns, corrections and sales, by
  * day - filtered by kind, salesperson, product and dates, with totals for
  * whatever is filtered and an Excel download.
  */
@@ -211,7 +312,9 @@ export function StockHistoryView({
   const columns: ExportColumn<StockHistoryEntry>[] = [
     { key: "at", label: "Date & time", value: (e) => new Date(e.at) },
     { key: "kind", label: "Type", value: (e) => KIND_META[e.kind].short },
-    { key: "staff", label: "Salesperson", value: (e) => e.staff?.name ?? "Central stock" },
+    { key: "staff", label: "Salesperson", value: (e) => e.staff?.name ?? "Warehouse" },
+    { key: "from", label: "From", value: (e) => flowOf(e).from },
+    { key: "to", label: "To", value: (e) => flowOf(e).to },
     { key: "staffMobile", label: "Salesperson mobile", value: (e) => e.staff?.mobile ?? "", checked: false },
     { key: "product", label: "Product", value: (e) => e.name },
     { key: "unit", label: "Size", value: (e) => e.unit },
@@ -327,7 +430,7 @@ export function StockHistoryView({
               {filtered ? " (filtered)" : ""}
             </span>
             {t.receive ? <span>Added: <b className="tabular-nums">{pcs(t.receive.qty)}</b></span> : null}
-            {t.issue ? <span>Split to staff: <b className="tabular-nums">{pcs(t.issue.qty)}</b></span> : null}
+            {t.issue ? <span>Allocated to staff: <b className="tabular-nums">{pcs(t.issue.qty)}</b></span> : null}
             {t.return ? <span>Back: <b className="tabular-nums">{pcs(t.return.qty)}</b></span> : null}
             {t.sale ? (
               <span>
@@ -364,7 +467,7 @@ export function StockHistoryView({
                 <span className="font-semibold">{dayTitle(day)}</span>
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500">
                   {received ? <span className="text-indigo-700 dark:text-indigo-300">↓ {pcs(received)} added</span> : null}
-                  {issued ? <span className="text-blue-700 dark:text-blue-300">↑ {pcs(issued)} split</span> : null}
+                  {issued ? <span className="text-blue-700 dark:text-blue-300">↑ {pcs(issued)} allocated</span> : null}
                   {returned ? <span className="text-amber-700 dark:text-amber-300">↩ {pcs(returned)} returned</span> : null}
                   {sold ? (
                     <span className="text-green-700 dark:text-green-400">
@@ -387,16 +490,16 @@ export function StockHistoryView({
                         <M.icon size={15} />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium">{sentence(e)}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ring-1 ${M.tone}`}>
                             {M.short}
                           </span>
+                          <Flow e={e} />
+                          <span className="text-sm font-medium">· {pcs(e.qty)} of {item(e)}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
                           <span>{clock(e.at)}</span>
-                          <span className="rounded bg-zinc-100 px-1.5 py-px text-[11px] text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
-                            {e.staff ? `${e.staff.name}${e.staff.mobile ? ` · ${e.staff.mobile}` : ""}` : "Central stock"}
-                          </span>
-                          {e.by ? <span>· by {e.by.name || e.by.mobile}</span> : e.kind === "sale" ? <span>· recorded in the app</span> : null}
+                          <ByChip e={e} />
                           {e.kind === "sale" && e.amount ? (
                             <span className="font-medium text-zinc-700 dark:text-zinc-300">
                               · {inr(e.amount)}
@@ -411,7 +514,7 @@ export function StockHistoryView({
                         className={`shrink-0 rounded-lg px-2 py-1 text-sm font-semibold tabular-nums ${
                           signed < 0 ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400"
                         }`}
-                        title={e.staff ? `Change to ${e.staff.name}'s stock` : "Change to central stock"}
+                        title={e.staff ? `Change to ${e.staff.name}'s stock` : "Change to the Warehouse"}
                       >
                         {signed > 0 ? "+" : "−"}
                         {qty(Math.abs(signed))}
@@ -440,7 +543,7 @@ export function StockHistoryView({
         />
       )}
       <p className="text-xs text-zinc-400">
-        + adds to the holder&apos;s stock, − takes from it. Issues take from central stock; returns put it back.
+        + adds to the holder&apos;s stock, − takes from it. Allocations take from the Warehouse; returns put it back.
         Sales are recorded by the salesperson in the app.
       </p>
     </div>
@@ -483,15 +586,19 @@ export function RecentActivity({ onViewAll }: { onViewAll: () => void }) {
                   <M.icon size={14} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{sentence(e)}</div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-zinc-500">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ring-1 ${M.tone}`}>
                       {M.short}
                     </span>
+                    <Flow e={e} />
+                    <span className="text-xs text-zinc-600 dark:text-zinc-300">{pcs(e.qty)}</span>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-zinc-500">
+                    <span className="truncate">{item(e)}</span>
                     <span>
                       {new Date(e.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} · {clock(e.at)}
                     </span>
-                    {e.by ? <span>· by {e.by.name || e.by.mobile}</span> : e.kind === "sale" ? <span>· in the app</span> : null}
+                    <ByChip e={e} />
                     {e.kind === "sale" && e.amount ? <span className="font-medium text-zinc-700 dark:text-zinc-300">· {inr(e.amount)}</span> : null}
                   </div>
                 </div>

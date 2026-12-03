@@ -15,9 +15,9 @@ const emptyItem = (): DistItem => ({ key: nextKey(), product: "", variant: "", q
 const lineKey = (product: string, variant: string) => `${product}:${variant || ""}`;
 
 /**
- * Split central stock across several salespeople at once: a card per person,
+ * Allocate Warehouse stock across several salespeople at once: a card per person,
  * each with one or more products and quantities. A running total per product
- * shows how much is going out against what central stock holds, and saving is
+ * shows how much is going out against what the Warehouse holds, and saving is
  * refused (on the server too) if any product would go over.
  */
 export function DistributeDialog({
@@ -46,7 +46,7 @@ export function DistributeDialog({
 
   const byId = useMemo(() => new Map(products.map((p) => [p._id, p])), [products]);
   const inStore = useMemo(() => new Map(store.map((l) => [lineKey(l.product, l.variant ?? ""), l.inStore])), [store]);
-  /** Central stock is only checked once something has been received into it. */
+  /** The Warehouse is only checked once something has been received into it. */
   const counted = store.length > 0;
 
   /** What is going out per product line, across every person. */
@@ -107,7 +107,7 @@ export function DistributeDialog({
         <div className="flex items-start gap-3 border-b border-zinc-100 px-4 py-4 sm:px-5 dark:border-zinc-900">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">Distribute stock</h2>
-            <p className="text-xs text-zinc-500">Split central stock across salespeople - one or more products each.</p>
+            <p className="text-xs text-zinc-500">Allocate stock to salespeople - one or more products each.</p>
           </div>
           <button onClick={onClose} className="ml-auto shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900">
             <X size={18} />
@@ -189,7 +189,7 @@ export function DistributeDialog({
                         aria-label="Quantity"
                         className="filter-control w-20 text-right"
                       />
-                      {counted && left !== undefined && <span className="text-xs text-zinc-500">{left} in central</span>}
+                      {counted && left !== undefined && <span className="text-xs text-zinc-500">{left} in Warehouse</span>}
                       <button
                         onClick={() =>
                           setRow(r.key, { items: r.items.length > 1 ? r.items.filter((x) => x.key !== it.key) : r.items })
@@ -219,7 +219,7 @@ export function DistributeDialog({
             <Plus size={15} /> Add salesperson
           </button>
 
-          {/* Running total per product against central stock. */}
+          {/* Running total per product against Warehouse stock. */}
           {outgoing.size > 0 && (
             <div className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900/60">
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Going out</div>
@@ -244,7 +244,7 @@ export function DistributeDialog({
               </div>
               {!counted && (
                 <p className="mt-2 text-xs text-zinc-500">
-                  Central stock is not being counted yet, so this is not checked against it. Record what you hold with
+                  The Warehouse is not being counted yet, so this is not checked against it. Record what you hold with
                   Receive stock first.
                 </p>
               )}
@@ -263,7 +263,7 @@ export function DistributeDialog({
 
           {error && <p className="text-sm text-red-600">{error}</p>}
           {over.length > 0 && (
-            <p className="text-sm text-red-600">More than central stock holds: {over.map(([k]) => label(k)).join(", ")}.</p>
+            <p className="text-sm text-red-600">More than the Warehouse holds: {over.map(([k]) => label(k)).join(", ")}.</p>
           )}
         </div>
 

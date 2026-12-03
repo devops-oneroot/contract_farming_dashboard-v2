@@ -326,15 +326,15 @@ export function RouteMap({
 
   /**
    * The route along the roads actually driven, when the server could match
-   * it (Mapbox Map Matching). A stretch it could not match is drawn dotted,
+   * it (Mapbox or OSRM). A stretch it could not match is drawn dotted,
    * straight between fixes; a stretch with no location at all is grey dashed.
    * Without a road match, the straight lines below are drawn instead.
    */
-  var onRoads = !!(ROAD && ROAD.source === 'mapbox' && ROAD.lines && ROAD.lines.length);
+  var onRoads = !!(ROAD && ROAD.source !== 'none' && ROAD.lines && ROAD.lines.length);
   if (onRoads) {
     ROAD.lines.forEach(function (l) { casedLine(l.coords, !l.matched); });
     (ROAD.gaps || []).forEach(function (g) {
-      L.polyline([g.from, g.to], { color: '#71717a', weight: 3, opacity: 0.9, dashArray: '6 8' })
+      L.polyline(g.coords && g.coords.length > 1 ? g.coords : [g.from, g.to], { color: '#71717a', weight: 3, opacity: 0.9, dashArray: '6 8' })
         .bindTooltip('No location for ' + g.minutes + ' min (' + timeAt(g.fromAt) + ' - ' + timeAt(g.toAt) + ')', { sticky: true })
         .addTo(GROUPS.line);
     });

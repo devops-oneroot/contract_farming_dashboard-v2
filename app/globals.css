@@ -222,6 +222,33 @@
   --color-violet-950: oklch(28.3% 0.141 291.089);
 }
 
+/*
+ * The accent, pinned the same way. Shared UI's stylesheet re-maps the brand
+ * scale onto --ui-brand, whose own default is blue (#2563eb), and brings its
+ * own copies of utilities like text-brand-600 / bg-brand-600. Its
+ * ThemeProvider normally sets --ui-brand to our accent - but when the remote
+ * is slow (a cold start past the 10 s timeout) the app runs without that
+ * provider while the stylesheet still arrives, and those utilities turned
+ * blue. Unlayered, these always win, so the accent holds either way.
+ */
+:root {
+  --ui-brand: var(--brand-600);
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+  --color-brand-950: var(--brand-950);
+}
+:root[data-theme="dark"] {
+  --ui-brand: var(--brand-500);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -320,15 +347,21 @@ body {
   .filter-field {
     @apply flex min-w-0 flex-col gap-1.5;
   }
+  /*
+   * Each filter sits at its own compact width and does NOT grow to fill the
+   * row - so a page with a few filters keeps them small and side by side on one
+   * line, instead of each input stretching to a huge box. They still wrap when
+   * the screen is too narrow to hold them all (two per row on a phone).
+   */
   .filter-bar > .filter-field {
-    flex: 1 1 10rem;
+    flex: 0 1 10.5rem;
     min-width: min(8.5rem, 100%);
-    max-width: 20rem;
+    max-width: 13rem;
   }
   .filter-bar > .filter-field.wide {
-    flex: 2 1 18rem;
+    flex: 0 1 18rem;
     min-width: min(14rem, 100%);
-    max-width: 36rem;
+    max-width: 24rem;
   }
   /* A row of buttons (Quick range): only as wide as they are, wrapping inside. */
   .filter-bar > .filter-field.w-fit {

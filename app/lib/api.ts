@@ -1074,10 +1074,13 @@ export type DiseaseReport = {
 /** One GPS fix along a tracked route. */
 /** A tracking route snapped to roads (GET /api/tracking/:id/road-route). Coordinates are [lat, lng]. */
 export type RoadRoute = {
-  source: "mapbox" | "none";
+  source: "mapbox" | "osrm" | "none";
   reason?: string;
   lines: { coords: [number, number][]; matched: boolean }[];
-  gaps: { from: [number, number]; to: [number, number]; minutes: number; fromAt: string; toAt: string }[];
+  /** No location for 20+ min. `coords` is the likely road path between the ends, when one was found. */
+  gaps: { from: [number, number]; to: [number, number]; coords?: [number, number][] | null; minutes: number; fromAt: string; toAt: string }[];
+  /** Epoch ms of the last fix the lines cover; later fixes are not snapped yet. */
+  coveredUntil?: number | null;
   computedAt?: string;
 };
 
@@ -1133,6 +1136,41 @@ export type TrackingSession = {
 
 /** An agent who has not started their day (single-day tracking view). */
 export type NotStartedAgent = { _id: string; name: string; mobile: string; role: string };
+
+/** One agent's day on Field Operations > Map. `route` is [lat, lng, epochMs], thinned by the server. */
+export type LiveMapSession = {
+  _id: string;
+  user: { _id: string; name: string; mobile: string; role: string };
+  startAt: string;
+  endAt: string | null;
+  /** Tracking started and not yet ended. */
+  live: boolean;
+  paused: boolean;
+  /** Live, but no location for over 15 minutes - the phone may be off. */
+  stale: boolean;
+  lastAt: string | null;
+  distanceKm: number;
+  pointCount: number;
+  startPhotoUrl: string;
+  endPhotoUrl: string;
+  pauses: TrackingPause[];
+  route: [number, number, number][];
+  /** The route along roads, as last snapped; null until the first snap is done. */
+  road: RoadRoute | null;
+  /** The day's audio uploaded so far; the parts are fetched with trackingRecordings. */
+  audio?: { count: number; seconds: number; lastAt: string | null };
+};
+
+export type LiveMap = {
+  date: string;
+  generatedAt: string;
+  sessions: LiveMapSession[];
+  notStarted: NotStartedAgent[];
+  /** Staff hidden from the Tracking page (left out of everything above). */
+  hidden?: NotStartedAgent[];
+  /** Sessions whose road route is being (re)computed; the next poll has them. */
+  roadPending?: number;
+};
 
 
 /**
@@ -1524,9 +1562,18 @@ export type EnquiryRow = {
   /** The app user who last recorded this farmer's enquiry, and when. Empty before history was kept. */
   enquiryByName: string;
   enquiryAt: string | null;
+  /** What the farmer grows. From detailed crops, else the older crop-name list; `[]` if none. */
+  crops: EnquiryCrop[];
+  /** How many crops are recorded for this farmer. */
+  cropCount: number;
+  /** Total recorded land across the farmer's crops, in acres; null when no area was recorded. */
+  acres: number | null;
   /** Who handles this farmer's enquiry: the users assigned to each department they said yes to. */
   assignedTo: { type: "role" | "user"; id: string; label: string; categories: EnquiryCategory[] }[];
 };
+
+/** One crop on an enquiry row. `area` is acres, null when not recorded. */
+export type EnquiryCrop = { name: string; variety: string; area: number | null; farmingType: string };
 
 export const api = {
   // Admin auth. There is no register/sign-up: admins are created from the Account tab.
@@ -2216,6 +2263,15 @@ export const api = {
     >(`/api/tracking?${q.toString()}`);
   },
 
+  /** Field Operations > Map: every agent's route on one day (YYYY-MM-DD; default today). */
+  trackingLiveMap: (date?: string) =>
+    json<LiveMap>(`/api/tracking/live-map${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  /** Hide a staff member from the Tracking page, or show them again. Their app keeps tracking. */
+  setTrackingHidden: (userId: string, hidden: boolean) =>
+    json<{ _id: string; name: string; hidden: boolean }>(`/api/tracking/visibility/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ hidden }),
+    }),
   /** One session WITH its route, for the map. */
   getTrackingSession: (id: string) => json<TrackingSession>(`/api/tracking/${id}`),
   /** The session's route snapped to the roads driven; source "none" when unavailable. */

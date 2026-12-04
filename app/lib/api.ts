@@ -87,6 +87,8 @@ export type Person = {
    * `cropCount` is what says that.
    */
   acres?: number;
+  /** Each crop's name and planting date (D.O.P, null when not set), oldest first. Farmers only. */
+  plantings?: { name: string; dop: string | null }[];
   /** Farmers this agronomist registered themselves. Agronomists only. */
   onboardedCount?: number;
   /** Farmers handed to them — added from the dashboard or reassigned. Agronomists only. */
@@ -452,6 +454,8 @@ export type Crop = {
   user: string;
   name: string;
   variety: string;
+  /** Only contract crops follow a Package of Practices; a regular crop's dop is just a record. */
+  farmingType?: "contract" | "regular";
   dop: string | null;
   quantity: number | null;
   unit: string;
@@ -1573,7 +1577,14 @@ export type EnquiryRow = {
 };
 
 /** One crop on an enquiry row. `area` is acres, null when not recorded. */
-export type EnquiryCrop = { name: string; variety: string; area: number | null; farmingType: string };
+export type EnquiryCrop = {
+  name: string;
+  variety: string;
+  area: number | null;
+  farmingType: string;
+  /** Planting date; null when not set, missing from an older backend. */
+  dop?: string | null;
+};
 
 export const api = {
   // Admin auth. There is no register/sign-up: admins are created from the Account tab.

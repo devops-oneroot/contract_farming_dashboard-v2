@@ -9,6 +9,7 @@ import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { Select } from "../components/ui";
+import { DopList, fmtDop } from "../components/dop-list";
 
 const PAGE_SIZE = 20;
 
@@ -494,6 +495,7 @@ function cropLine(c: EnquiryCrop) {
   if (c.variety) bits.push(c.variety);
   if (c.area != null) bits.push(`${c.area % 1 === 0 ? c.area : c.area.toFixed(2)} ac`);
   if (c.farmingType) bits.push(c.farmingType === "contract" ? "Contract" : "Regular");
+  if (c.dop) bits.push(`Planted ${fmtDop(c.dop)}`);
   return bits.join(" · ");
 }
 
@@ -790,7 +792,7 @@ export default function EnquiriesPage() {
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
-              {["Farmer", "Place", "Crops", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date"].map(
+              {["Farmer", "Place", "Crops", "D.O.P", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date"].map(
                 (h, i) => (
                   <th
                     key={`${h}-${i}`}
@@ -805,7 +807,7 @@ export default function EnquiriesPage() {
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
             {loading ? null : pageItems.length === 0 ? (
               <tr>
-                <td colSpan={8 + categories.length} className="py-10 text-center text-zinc-500">
+                <td colSpan={9 + categories.length} className="py-10 text-center text-zinc-500">
                   {categories.length === 0
                     ? "No enquiry department is assigned to you yet."
                     : search || activeFilters > 0
@@ -830,6 +832,9 @@ export default function EnquiriesPage() {
                   </td>
                   <td className="px-3 py-2">
                     <CropChips crops={r.crops} />
+                  </td>
+                  <td className="px-3 py-2">
+                    <DopList plantings={r.crops.map((c) => ({ name: c.name, dop: c.dop ?? null }))} />
                   </td>
                   <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">
                     <LandCell acres={r.acres} />

@@ -510,10 +510,13 @@ export default function FarmerDetailPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {crops.map((crop) => {
-              const pop = pops[crop.name.toLowerCase()];
+              // A regular crop has no schedule, even with a planting date: no
+              // progress, stage or "started mid-schedule" for it.
+              const regular = crop.farmingType === "regular";
+              const pop = regular ? undefined : pops[crop.name.toLowerCase()];
               const dayN = dayNumber(crop.dop);
               const info = stageInfo(pop, dayN);
-              const story = dopStory(crop, pop);
+              const story = regular ? null : dopStory(crop, pop);
               const doneCount = (crop.progress ?? []).filter((p) => p.done).length;
               return (
                 <div
@@ -617,6 +620,11 @@ export default function FarmerDetailPage() {
                           </li>
                         ) : null}
                       </ol>
+                    </div>
+                  ) : regular ? (
+                    <div className="mt-3 rounded-lg border border-zinc-200 p-3 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+                      Regular farming — no Package of Practices.
+                      {crop.dop ? ` Sown ${fmtDate(crop.dop)}.` : " No planting date recorded."}
                     </div>
                   ) : (
                     <div className="mt-3 rounded-lg border border-dashed border-amber-300 p-3 text-sm text-amber-700 dark:border-amber-900 dark:text-amber-400">

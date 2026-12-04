@@ -18,6 +18,7 @@ import { DateRangeFilter } from "./date-range-filter";
 import { LoadingOverlay } from "./loading";
 import { Pagination } from "./pagination";
 import { usePerm } from "../lib/use-perm";
+import { DopList, dopText } from "./dop-list";
 
 const when = (s?: string | null) => (s ? new Date(s) : null);
 
@@ -32,6 +33,7 @@ const FARMER_COLUMNS: ExportColumn<Person>[] = [
   { key: "village", label: "Village", value: (p) => p.farmAddress?.village },
   { key: "acres", label: "Acres", value: (p) => p.acres ?? 0 },
   { key: "crops", label: "Crops", value: (p) => p.cropCount ?? 0, checked: false },
+  { key: "dop", label: "D.O.P (date of planting)", value: (p) => dopText(p.plantings) },
   { key: "boundary", label: "Farm boundary drawn", value: (p) => ((p.geofenceCount ?? 0) >= 3 ? "Yes" : "No"), checked: false },
   { key: "onboardedBy", label: "Onboarded by", value: (p) => p.onboardedBy?.name ?? "Added from dashboard" },
   { key: "onboardedByMobile", label: "Onboarded by mobile", value: (p) => p.onboardedBy?.mobile, checked: false },
@@ -131,7 +133,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   // Grows with the Photo column, or the loading and empty rows stop short of
   // the table's width.
   // The agronomist table gained a Region column.
-  const colCount = showDetail ? 16 : 8;
+  const colCount = showDetail ? 17 : 8;
 
   // Filters. On farmers these narrow the rows; on agronomists they narrow the
   // onboarded/assigned counts.
@@ -601,6 +603,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
               {showDetail && <th>Taluk</th>}
               {showDetail && <th>Village</th>}
               {showDetail && <th className="text-right">Acres</th>}
+              {showDetail && <th>D.O.P</th>}
               {showDetail && <th>FPO</th>}
               {showDetail && <th>Agronomist</th>}
               {showDetail && <th>Onboarded by</th>}
@@ -700,6 +703,12 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                       ) : (
                         <NoFarm />
                       )}
+                    </td>
+                  )}
+                  {/* Each crop's date of planting. */}
+                  {showDetail && (
+                    <td>
+                      <DopList plantings={p.plantings} />
                     </td>
                   )}
                   {showDetail && (

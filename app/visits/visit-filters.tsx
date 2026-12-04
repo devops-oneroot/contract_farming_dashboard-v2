@@ -6,25 +6,28 @@ import type { ReactNode } from "react";
 import type { Person } from "../lib/api";
 import { AgronomistMultiSelect } from "../components/agronomist-multi-select";
 import { SearchInput } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
 
 /**
  * The filters every Visits tab shares: which agronomists and which dates.
  * Held by the page, so moving between tabs keeps them.
+ *
+ * The dates are picked in the filter bar under the top bar, not here; the tabs
+ * only read them to fetch, and the bar's Clear filter resets them itself.
  */
 export type CommonVisitFilters = {
   agronomists: Person[];
   who: string[];
   setWho: (ids: string[]) => void;
   from: string;
-  setFrom: (v: string) => void;
   to: string;
-  setTo: (v: string) => void;
 };
 
 /**
- * One tab's filter bar: its own search, the shared agronomist and date
- * filters, then whatever fields only that tab has (`children`).
+ * One tab's filters: its own search, the shared agronomist filter, then
+ * whatever fields only that tab has (`children`). They render on the second
+ * line of the bar under the top bar. Only the open tab mounts this, so there
+ * is only ever one ScreenFilters (and one clear) on the screen.
  */
 export function VisitFilters({
   common,
@@ -35,6 +38,7 @@ export function VisitFilters({
   active,
   onClear,
   children,
+  actions,
 }: {
   common: CommonVisitFilters;
   search: string;
@@ -46,40 +50,40 @@ export function VisitFilters({
   /** Clears this tab's own filters; the shared ones are cleared here. */
   onClear: () => void;
   children?: ReactNode;
+  /** Icon buttons at the end of the row (the tab's Excel download). */
+  actions?: ReactNode;
 }) {
-  const { agronomists, who, setWho, from, setFrom, to, setTo } = common;
-  const any = active || !!search || who.length > 0 || !!from || !!to;
+  const { agronomists, who, setWho } = common;
+  const any = active || !!search || who.length > 0;
   return (
-    <div className="card filter-bar p-3">
-      <div className="filter-field">
+    <ScreenFilters
+      onClear={
+        any
+          ? () => {
+              setWho([]);
+              onSearch("");
+              onClear();
+            }
+          : undefined
+      }
+    >
+      <div className="filter-field wide">
         <span className="filter-label">Search</span>
         <SearchInput value={search} onChange={onSearch} placeholder={searchPlaceholder} className="w-full" />
       </div>
       {children}
-      <div className="filter-field">
+      <div className="filter-field wide">
         <span className="filter-label">{agronomistLabel}</span>
         <AgronomistMultiSelect agronomists={agronomists} value={who} onChange={setWho} />
       </div>
-      <DateRangeFilter
-        onClear={
-          any
-            ? () => {
-                setWho([]);
-                setFrom("");
-                setTo("");
-                onSearch("");
-                onClear();
-              }
-            : undefined
-        }
-        label="Visited"
-        from={from}
-        to={to}
-        onChange={(f, t) => {
-          setFrom(f);
-          setTo(t);
-        }}
-      />
-    </div>
+      {actions && (
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            Export
+          </span>
+          <div className="flex items-center gap-1.5">{actions}</div>
+        </div>
+      )}
+    </ScreenFilters>
   );
 }

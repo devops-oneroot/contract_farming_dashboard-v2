@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { FollowUpDialog } from "./follow-up-dialog";
 import { PhotoLightbox } from "./photo-lightbox";
-import { RefreshCw, Search, ArrowRight, Plus, X, CalendarClock, MapPin, Sprout } from "lucide-react";
+import { Search, ArrowRight, Plus, X, CalendarClock, MapPin } from "lucide-react";
 import { api, CatalogCrop, missingDetails, Person, Region } from "../lib/api";
 import { AcresCovered } from "./acres-covered";
 import { RegionsDialog } from "./regions-dialog";
@@ -14,10 +14,11 @@ import { EMPTY_LOCATION, FarmLocation, FarmLocationPicker } from "./farm-locatio
 import { AgronomistMultiSelect } from "./agronomist-multi-select";
 import { ExcelExport, type ExportColumn } from "./excel-export";
 import { Select } from "./ui";
-import { DateRangeFilter } from "./date-range-filter";
+import { ScreenFilters } from "./date-range-filter";
 import { LoadingOverlay } from "./loading";
 import { Pagination } from "./pagination";
 import { usePerm } from "../lib/use-perm";
+import { useDateRange } from "../lib/date-range";
 import { DopList, dopText } from "./dop-list";
 
 const when = (s?: string | null) => (s ? new Date(s) : null);
@@ -136,9 +137,9 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   const colCount = showDetail ? 17 : 8;
 
   // Filters. On farmers these narrow the rows; on agronomists they narrow the
-  // onboarded/assigned counts.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // onboarded/assigned counts. The registered-on dates come from the shared
+  // filter bar under the top bar.
+  const { from, to } = useDateRange();
   /**
    * Which agronomist registered the farmer in the field. "none" is the farmers
    * nobody registered — the ones added from this dashboard.
@@ -188,6 +189,17 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   /** How many rows the current filters match in total, not just on this page. */
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+
+  // The dates are picked in the bar above the screen, so no handler here sends
+  // the table back to page one - this does, whenever the range changes. During
+  // render rather than in an effect, so the load below goes out once, for page
+  // one, instead of once for the old page and again.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
 
   // "Add farmer" form (farmers only).
   const [adding, setAdding] = useState(false);
@@ -317,16 +329,23 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
       .catch(() => setPlaces({ districts: [], taluks: [], villages: [] }));
   }, [role, district, taluk]);
 
-  useEffect(() => {
+  // Another role starts from clean filters. During render, like the range
+  // check above, so the old role's filters never reach a request. Not the
+  // dates: they are shared by every screen, and clearing them here would throw
+  // away the range picked in the bar.
+  const [seenRole, setSeenRole] = useState(role);
+  if (seenRole !== role) {
+    setSeenRole(role);
     setPage(1);
     setQuery("");
-    setFrom("");
-    setTo("");
     setOnboardedByFilter("");
     setFarmingType("");
     setDistrict("");
     setTaluk("");
     setVillage("");
+  }
+
+  useEffect(() => {
     // The agronomist list feeds both the filter and the Add-farmer dropdown.
     api.listAgronomists().then(setAgronomists).catch(() => {});
     if (role === "farmer") api.listCropCatalog().then(setCatalog).catch(() => {});
@@ -407,69 +426,39 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
         </div>
       )}
 
-      {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-      <div className="filter-row">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-        <button
-          onClick={load}
-          className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-        >
-          <RefreshCw size={15} /> Refresh
-        </button>
-        <div className="relative w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input
-            value={query}
-            onChange={(e) => applyFilter(setQuery)(e.target.value)}
-            placeholder="Search by name, number or place…"
-            className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
-          />
-        </div>
-        {showCounts && (
-          <button
-            onClick={() => setShowRegions(true)}
-            className="order-last flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <MapPin size={15} /> Regions
-          </button>
-        )}
-        {showDetail && (
-          // Every farmer the filters match, not just this page of twenty.
-          <div className="order-last">
-          <ExcelExport
-            id="farmers"
-            fileName="farmers"
-            columns={FARMER_COLUMNS}
-            rows={() =>
-              api.listFarmersAll({
-                onboardedBy: onboardedByFilter,
-                search: query,
-                farmingType,
-                district,
-                taluk,
-                village,
-                from,
-                to,
-              })
-            }
-          />
+      {/* Search and filters: on the second line of the bar under the top bar. On
+          farmers they pick the rows; on agronomists the search does, and the
+          dates narrow the onboarded/assigned counts. */}
+      <ScreenFilters
+        onClear={
+          query || onboardedByFilter || farmingType || district || taluk || village || unassignedOnly
+            ? () => {
+                setQuery("");
+                setOnboardedByFilter("");
+                setFarmingType("");
+                setDistrict("");
+                setTaluk("");
+                setVillage("");
+                setPage(1);
+                if (unassignedOnly) clearUnassigned();
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => applyFilter(setQuery)(e.target.value)}
+              placeholder="Search by name, number or place…"
+              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
+            />
           </div>
-        )}
-        {showDetail && farmerPerm.add && (
-          <button
-            onClick={openAdd}
-            className="order-last flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
-          >
-            <Plus size={15} /> Add farmer
-          </button>
-        )}
-      </div>
-
-      {/* Filters: which farmers to show, or which farmers the counts cover */}
-      <div className="filter-bar border-b border-zinc-100 px-3 py-3 dark:border-zinc-800">
+        </div>
         {showDetail && (
-          <div className="filter-field">
+          <div className="filter-field wide">
             <span className="filter-label">Onboarded by</span>
             {/* Several can be picked; sent comma-separated, which the server
                 reads as "any of these". */}
@@ -541,32 +530,56 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
             </div>
           </>
         )}
-        <DateRangeFilter
-          onClear={
-            (from || to || onboardedByFilter || farmingType || district || taluk || village)
-              ? () => {
-                  setFrom("");
-                  setTo("");
-                  setOnboardedByFilter("");
-                  setFarmingType("");
-                  setDistrict("");
-                  setTaluk("");
-                  setVillage("");
-                  setPage(1);
-                }
-              : undefined
-          }
-          label="Registered"
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setFrom(f);
-            setTo(t);
-            setPage(1);
-          }}
-        />
+        {showDetail && (
+          // Every farmer the filters match, not just this page of twenty.
+          <div className="filter-field w-fit">
+            <span className="filter-label invisible" aria-hidden>
+              Export
+            </span>
+            <ExcelExport
+              id="farmers"
+              fileName="farmers"
+              columns={FARMER_COLUMNS}
+              compact
+              rows={() =>
+                api.listFarmersAll({
+                  onboardedBy: onboardedByFilter,
+                  search: query,
+                  farmingType,
+                  district,
+                  taluk,
+                  village,
+                  from,
+                  to,
+                })
+              }
+            />
+          </div>
+        )}
+      </ScreenFilters>
+
+      {/* Actions stay with the table they act on: Regions on agronomists,
+          Add farmer on farmers (the download is in the filter bar). */}
+      {(showCounts || (showDetail && farmerPerm.add)) && (
+      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-100 p-3 dark:border-zinc-800">
+        {showCounts && (
+          <button
+            onClick={() => setShowRegions(true)}
+            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            <MapPin size={15} /> Regions
+          </button>
+        )}
+        {showDetail && farmerPerm.add && (
+          <button
+            onClick={openAdd}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
+          >
+            <Plus size={15} /> Add farmer
+          </button>
+        )}
       </div>
-      </div>
+      )}
 
       {/* How much land one agronomist covers. Shared with Sales Analysis, so
           the two screens can never answer it differently. */}
@@ -577,12 +590,12 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
       )}
 
       {/* Table */}
-      {/* Fixed height with the header pinned: twenty rows plus filters and a
+      {/* Fixed height with the header pinned: twenty rows plus the actions and a
           footer otherwise push the pager off the bottom of the screen, and
           scrolling the page to reach it loses the column names on the way.
           Capped against the viewport rather than a pixel count, so a laptop
           and a large monitor both fill what they have. The 19rem reserved is
-          the chrome above and below — header, toolbar, filters and pager — and
+          the chrome above and below — header, actions and pager — and
           little enough beyond that to keep the pager on screen. */}
       <div className="relative fill-scroll scroll-thin min-h-[24rem] overflow-auto">
         {/* Loading: a spinner centred over the table. */}

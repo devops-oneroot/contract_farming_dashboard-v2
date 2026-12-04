@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Contact, Eye, EyeOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, UserPlus, X } from "lucide-react";
+import { Eye, EyeOff, Pencil, RotateCcw, Search, Trash2, UserPlus, X } from "lucide-react";
 import {
   api,
   type FieldUser,
@@ -15,6 +15,7 @@ import { canDo } from "../lib/rbac";
 import { LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { Select } from "../components/ui";
+import { ScreenFilters } from "../components/date-range-filter";
 
 const PAGE_SIZE = 20;
 const MIN_PASSWORD = 6;
@@ -42,7 +43,12 @@ const ROLE_INFO: Record<FieldUserRole, { label: string; plural: string; chip: st
     chip: "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
   },
 };
-const ROLES = Object.keys(ROLE_INFO) as FieldUserRole[];
+/**
+ * The roles this screen lists and adds: the staff who use the app. Farmers are
+ * not here - they have their own screen (People > Farmers), where they are
+ * added and edited with their farm.
+ */
+const ROLES = (Object.keys(ROLE_INFO) as FieldUserRole[]).filter((r) => r !== "farmer");
 
 function fmtDate(iso?: string | null) {
   if (!iso) return "—";
@@ -54,8 +60,9 @@ const place = (u: FieldUser) =>
   [u.farmAddress?.village, u.farmAddress?.taluk, u.farmAddress?.district].filter(Boolean).join(", ") || "—";
 
 /**
- * Field Operations > Users: every farmer, agronomist and senior agronomist
- * (cf_users) in one table, with add, edit, delete and restore. Delete is a
+ * Field Operations > App Users: every agronomist, senior agronomist and
+ * attendance & tracking user (cf_users, farmers left out - they have their own
+ * screen) in one table, with add, edit, delete and restore. Delete is a
  * soft delete - their visits, crops and sales stay - and can be undone from
  * the Deleted view. Dashboard accounts are on Management > Users instead.
  */
@@ -112,7 +119,8 @@ export default function FieldUsersPage() {
   useEffect(() => {
     let alive = true;
     api
-      .listFieldUsers({ role, status, search: debounced, page, limit: PAGE_SIZE })
+      // "All users" is every staff role; "staff" tells the server to leave farmers out.
+      .listFieldUsers({ role: role || "staff", status, search: debounced, page, limit: PAGE_SIZE })
       .then((res) => {
         if (!alive) return;
         setUsers(res.items);
@@ -173,16 +181,6 @@ export default function FieldUsersPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <div>
-        <h2 className="flex items-center gap-2 text-xl font-semibold">
-          <Contact size={20} className="text-brand-600" /> Users
-        </h2>
-        {/* <p className="mt-1 text-sm text-zinc-500">
-          Everyone who uses the field app: farmers, agronomists and senior agronomists. Dashboard accounts are under
-          Management › Users.
-        </p> */}
-      </div>
-
       {/* Live users per role; a tile filters the table. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {([["", "All users", allCount] as const, ...ROLES.map((r) => [r, ROLE_INFO[r].plural, counts[r] ?? 0] as const)]).map(
@@ -210,26 +208,35 @@ export default function FieldUsersPage() {
         </p>
       )}
 
-      <div className="card overflow-hidden">
-        {/* One line from sm up: search, role, status, then the buttons. The
-            shared Select is full-width by default, so each gets a fixed width. */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 p-3 sm:flex-nowrap dark:border-zinc-800">
-          <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:max-w-xs">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+      {/* Search, role and status render in the bar under the top bar (a portal). */}
+      <ScreenFilters
+        onClear={
+          search || role || status !== "live"
+            ? () => {
+                setSearch("");
+                setRoleState("");
+                setStatusState("live");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or mobile"
+              placeholder="Name or mobile"
               aria-label="Search users"
-              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700"
+              className="filter-control pl-8"
             />
           </div>
-          <Select
-            value={role}
-            onChange={(e) => setRole(e.target.value as "" | FieldUserRole)}
-            aria-label="Role"
-            className="!w-auto min-w-0 flex-1 sm:!w-44 sm:flex-none"
-          >
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Role</span>
+          <Select value={role} onChange={(e) => setRole(e.target.value as "" | FieldUserRole)} aria-label="Role">
             <option value="">All roles</option>
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -237,35 +244,27 @@ export default function FieldUsersPage() {
               </option>
             ))}
           </Select>
-          <Select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as "live" | "deleted")}
-            aria-label="Status"
-            className="!w-auto min-w-0 flex-1 sm:!w-32 sm:flex-none"
-          >
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Status</span>
+          <Select value={status} onChange={(e) => setStatus(e.target.value as "live" | "deleted")} aria-label="Status">
             <option value="live">Active</option>
             <option value="deleted">Deleted</option>
           </Select>
-          <div className="ml-auto flex shrink-0 gap-2">
-            <button
-              onClick={() => {
-                reload();
-                loadPickLists();
-              }}
-              className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-zinc-300 px-3 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              <RefreshCw size={15} /> Refresh
-            </button>
-            {mayAdd && (
-              <button
-                onClick={() => setDialog("new")}
-                className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600"
-              >
-                <UserPlus size={15} /> Add user
-              </button>
-            )}
-          </div>
         </div>
+      </ScreenFilters>
+
+      <div className="card overflow-hidden">
+        {mayAdd && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-100 p-3 dark:border-zinc-800">
+            <button
+              onClick={() => setDialog("new")}
+              className="flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600"
+            >
+              <UserPlus size={15} /> Add user
+            </button>
+          </div>
+        )}
 
         {/* fill-scroll: the table takes the rest of the screen and scrolls
             inside it (globals.css), headings pinned, pager still in view. */}
@@ -407,7 +406,7 @@ function FieldUserDialog({
 }) {
   const [name, setName] = useState(editing?.name ?? "");
   const [mobile, setMobile] = useState(editing?.mobile ?? "");
-  const [role, setRole] = useState<FieldUserRole>(editing?.role ?? "farmer");
+  const [role, setRole] = useState<FieldUserRole>(editing?.role ?? "agronomist");
   const [agronomistId, setAgronomistId] = useState(editing?.agronomist?._id ?? "");
   const [regionId, setRegionId] = useState(editing?.region?._id ?? "");
   const [village, setVillage] = useState(editing?.farmAddress?.village ?? "");

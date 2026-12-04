@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { RefreshCw, Phone, User } from "lucide-react";
+import { Phone, User } from "lucide-react";
 import { api, Order, OrderStatus } from "../lib/api";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
-import { DateRangeFilter, inDateRange } from "../components/date-range-filter";
+import { inDateRange, ScreenFilters } from "../components/date-range-filter";
+import { useDateRange } from "../lib/date-range";
 import { Select } from "../components/ui";
 import { usePerm } from "../lib/use-perm";
 
@@ -31,14 +32,14 @@ function fmt(s: string) {
 export default function OrdersPage() {
   const perm = usePerm("orders");
   const [allOrders, setOrders] = useState<Order[]>([]);
-  // Date filter, applied here: the list is loaded whole.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // The shared date range from the bar under the top bar, applied here: the
+  // list is loaded whole.
+  const { from, to } = useDateRange();
   const orders = useMemo(() => allOrders.filter((r) => inDateRange(r.createdAt, from, to)), [allOrders, from, to]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"" | OrderStatus>("");
-  // A new status filter starts again from page 1.
+  // A new status filter or date range starts again from page 1.
   const { pageItems, pager } = usePaged(orders, 24, `${filter}|${from}|${to}`);
 
   const load = async () => {
@@ -54,6 +55,7 @@ export default function OrdersPage() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the loading flag for the fetch started here
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
@@ -74,18 +76,16 @@ export default function OrdersPage() {
 
   return (
     <div>
-      {/* The shell already shows the "Orders" title, so this row only carries
-          the count and the controls. */}
-      <div className="page-toolbar">
-        <p className="text-sm text-zinc-500">
-          <span className="font-semibold text-zinc-900 dark:text-zinc-100">{orders.length}</span>{" "}
-          order{orders.length === 1 ? "" : "s"}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* The status filter, on the second line of the bar under the top bar
+          beside the dates; the bar's one Clear filter calls onClear. */}
+      <ScreenFilters onClear={filter ? () => setFilter("") : undefined}>
+        <div className="filter-field">
+          <span className="filter-label">Status</span>
           <Select
+            aria-label="Status"
             value={filter}
             onChange={(e) => setFilter(e.target.value as "" | OrderStatus)}
-            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm sm:w-44 sm:flex-none dark:border-zinc-700"
+            className="w-full"
           >
             <option value="" className="dark:bg-zinc-900">All statuses</option>
             {STATUSES.map((s) => (
@@ -94,34 +94,8 @@ export default function OrdersPage() {
               </option>
             ))}
           </Select>
-          <button
-            onClick={load}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
         </div>
-      </div>
-
-      <div className="card filter-bar mb-4 p-3">
-        <DateRangeFilter
-          onClear={
-            (from || to)
-              ? () => {
-                  setFrom("");
-                  setTo("");
-                }
-              : undefined
-          }
-          label="Ordered"
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setFrom(f);
-            setTo(t);
-          }}
-        />
-      </div>
+      </ScreenFilters>
 
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
 

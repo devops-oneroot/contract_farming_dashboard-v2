@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, PieChart, RefreshCw, Repeat, Search, TrendingUp, Users, UserCog, Package, MapPin, IndianRupee, ShoppingBag, Receipt, BadgePercent, Wheat, Sprout, type LucideIcon } from "lucide-react";
+import { PieChart, Repeat, Search, TrendingUp, Users, UserCog, Package, MapPin, IndianRupee, ShoppingBag, Receipt, BadgePercent, Wheat, Sprout, type LucideIcon } from "lucide-react";
 
 import { api, Person, ProductSale, saleBuyer, Visit } from "../lib/api";
 import { AcresCovered } from "../components/acres-covered";
@@ -79,25 +79,14 @@ import { AgronomistMultiSelect } from "../components/agronomist-multi-select";
 import { ExcelExport } from "../components/excel-export";
 import { SALE_COLUMNS, saleLines } from "../components/sale-export";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
+import { useDateRange } from "../lib/date-range";
 import { Loader } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 
-/**
- * A period ending today, as the two yyyy-mm-dd ends of a closed window.
- *
- * Used only to seed the opening range — the page starts on the last 30 days
- * rather than on everything ever sold, which on a full database would be a slow
- * first paint answering a question nobody asked.
- */
+/** A day as yyyy-mm-dd in the browser's timezone, for bucketing and walking the window. */
 const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-function daysBack(days: number) {
-  const start = new Date();
-  start.setDate(start.getDate() - days);
-  return { from: iso(start), to: iso(new Date()) };
-}
 
 /**
  * Where a sale happened, at the level being grouped by.
@@ -135,8 +124,10 @@ export default function AnalysisPage() {
   /** Agronomists picked; none picked means everyone. */
   const [who, setWho] = useState<string[]>([]);
   const whoKey = who.join(",");
-  const [from, setFrom] = useState(daysBack(29).from);
-  const [to, setTo] = useState(daysBack(0).to);
+  // The shared range from the bar under the top bar. Until one is picked this
+  // page shows the last 30 days rather than everything ever sold, which on a
+  // full database would be a slow first paint answering a question nobody asked.
+  const { from, to } = useDateRange();
   // Client-side: these narrow what has already arrived.
   const [product, setProduct] = useState("");
   const [region, setRegion] = useState("");
@@ -507,115 +498,92 @@ export default function AnalysisPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <BarChart3 size={20} className="text-brand-600" />
-        <h2 className="text-lg font-semibold">
-          Sales Analysis ({rows.length}
-          {rows.length !== sales.length ? ` of ${sales.length}` : ""})
-        </h2>
-      </div>
-
-      {/* Filters in one row above the charts, as on every other tab. */}
-      <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-        <div className="filter-row">
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-          <button
-            onClick={() => load()}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
-          {/* Search leads on phones, with Refresh and the export sharing the row below. */}
-          <div className="relative order-first w-full sm:order-none sm:w-auto sm:min-w-[220px] sm:flex-1">
+      {/* This page's own filters, on the second line of the bar under the top
+          bar like every other tab's; the bar's one Clear filter calls onClear. */}
+      <ScreenFilters
+        onClear={
+          filtered
+            ? () => {
+                setWho([]);
+                setProduct("");
+                setRegion("");
+                setBuyerKind("");
+                setQuery("");
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by farmer, FPO or number…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
+              aria-label="Search"
+              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />
           </div>
-          <div className="order-last">
-            <ExcelExport id="sales-analysis" fileName="sales" columns={SALE_COLUMNS} rows={() => saleLines(rows)} />
-          </div>
         </div>
 
-        {/* One column per filter: label on top, control below. */}
-        <div className="filter-bar px-3 py-3">
-          <div className="filter-field">
-            <span className="filter-label">Sold to</span>
-            <Select
-              aria-label="Sold to"
-              value={buyerKind}
-              onChange={(e) => setBuyerKind(e.target.value as "" | "farmer" | "fpo")}
-              className="w-full"
-            >
-              <option value="">All</option>
-              <option value="farmer">Farmers</option>
-              <option value="fpo">FPOs</option>
-            </Select>
-          </div>
-
-          <div className="filter-field">
-            <span className="filter-label">Agronomist</span>
-            <AgronomistMultiSelect agronomists={agronomists} value={who} onChange={setWho} allLabel="All" />
-          </div>
-
-          <div className="filter-field">
-            <span className="filter-label">Product</span>
-            <Select aria-label="Product" value={product} onChange={(e) => setProduct(e.target.value)} className="w-full">
-              <option value="">All</option>
-              {options.products.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div className="filter-field">
-            <span className="filter-label">Region</span>
-            <Select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value)} className="w-full">
-              <option value="">All districts</option>
-              {options.regions.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <DateRangeFilter
-            onClear={
-              filtered
-                ? () => {
-                    setWho([]);
-                    setProduct("");
-                    setRegion("");
-                    setBuyerKind("");
-                    setQuery("");
-                  }
-                : undefined
-            }
-            label="Sold"
-            from={from}
-            to={to}
-            onChange={(f, t) => {
-              setFrom(f);
-              setTo(t);
-            }}
-          />
-
-        </div>
+        <div className="filter-field">
+          <span className="filter-label">Sold to</span>
+          <Select
+            aria-label="Sold to"
+            value={buyerKind}
+            onChange={(e) => setBuyerKind(e.target.value as "" | "farmer" | "fpo")}
+            className="w-full"
+          >
+            <option value="">All</option>
+            <option value="farmer">Farmers</option>
+            <option value="fpo">FPOs</option>
+          </Select>
         </div>
 
-        {/* The same lookup the Farmers tab carries, and the same component -
-            two screens answering "acres covered" differently would be worse
-            than either answer alone. */}
-        <div className="border-t border-zinc-100 px-3 py-2 dark:border-zinc-800">
-          <AcresCovered agronomists={agronomists} />
+        <div className="filter-field wide">
+          <span className="filter-label">Agronomist</span>
+          <AgronomistMultiSelect agronomists={agronomists} value={who} onChange={setWho} allLabel="All" />
         </div>
+
+        <div className="filter-field">
+          <span className="filter-label">Product</span>
+          <Select aria-label="Product" value={product} onChange={(e) => setProduct(e.target.value)} className="w-full">
+            <option value="">All</option>
+            {options.products.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="filter-field">
+          <span className="filter-label">Region</span>
+          <Select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value)} className="w-full">
+            <option value="">All districts</option>
+            {options.regions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            Export
+          </span>
+          <ExcelExport id="sales-analysis" fileName="sales" columns={SALE_COLUMNS} rows={() => saleLines(rows)} compact />
+        </div>
+      </ScreenFilters>
+
+      {/* The same lookup the Farmers tab carries, and the same component -
+          two screens answering "acres covered" differently would be worse
+          than either answer alone. A lookup, not a filter, so it stays here
+          rather than moving up into the bar. */}
+      <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950">
+        <AcresCovered agronomists={agronomists} />
       </div>
 
       {error ? <p className="text-red-600">{error}</p> : null}

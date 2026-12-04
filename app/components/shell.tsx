@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -48,6 +48,8 @@ import { NotificationsMenu } from "./notifications-menu";
 import { canPath, homeFor, roleLabel } from "../lib/rbac";
 import { ThemeToggle } from "./theme-toggle";
 import { NavTooltip } from "./nav-tooltip";
+import { TopFilterBar } from "./top-filter-bar";
+import { DateRangeProvider, useDateRangeControls } from "../lib/date-range";
 
 /**
  * The sidebar. A group marked `single` is one page shown as a plain menu
@@ -139,14 +141,14 @@ const TITLES: Record<string, string> = {
   "/crops": "Crops & Package of Practices",
   "/products": "Products",
   "/orders": "Orders",
-  "/field-sales": "Field Sales & Product Proof",
+  "/field-sales": "Field Sales",
   "/analysis": "Sales Analysis",
   "/stock": "Stock",
   "/calls": "Call Logs & Recordings",
   "/visits": "Farm Visits",
   "/tracking": "Tracking & Distance",  "/disease-reports": "Crop Disease Reports",
   "/reports": "Daily Reports",
-  "/field-users": "App Users · Farmers & Agronomists",
+  "/field-users": "App Users · Field staff",
   "/farmer-meetups": "Farmer Meetup",
   "/account": "Users & Dashboard Access",
   "/roles": "Roles & Access",
@@ -182,7 +184,25 @@ function initials(name?: string) {
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
+/** The shell, inside the shared date range / Refresh state its filter bar shows. */
 export function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <DateRangeProvider>
+      <ShellFrame>{children}</ShellFrame>
+    </DateRangeProvider>
+  );
+}
+
+/**
+ * Refresh remounts the screen, so it reloads its data exactly as when first
+ * opened. A keyed Fragment: no wrapper element to upset the page-body layout.
+ */
+function RefreshBoundary({ children }: { children: React.ReactNode }) {
+  const { refreshKey } = useDateRangeControls();
+  return <Fragment key={refreshKey}>{children}</Fragment>;
+}
+
+function ShellFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { admin, logout } = useAuth();
   const router = useRouter();
@@ -493,7 +513,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {sidebar(false)}
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:gap-1.5">
         {/* Top bar */}
         {/* z-30: the header (and the profile popup inside it) stays above page
             content - pinned table headers, cards, maps - while the mobile
@@ -532,6 +552,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        {/* Date range + Refresh, in the same place on every screen. */}
+        {offLimits ? null : <TopFilterBar />}
+
         {/* A faint accent glow at the top of every page, scrolling with it. */}
         <main
           className="scroll-thin min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-zinc-200/70 bg-white/45 shadow-[0_1px_3px_rgba(16,16,16,0.05)] dark:border-zinc-800 dark:bg-zinc-950/40"
@@ -544,13 +567,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           {/* .page-frame / .page-body: a page with a main table fits the
               screen and only the table scrolls (see globals.css). */}
-          <div className="page-frame mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-3 sm:p-4">
+          <div className="page-frame mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-2">
             {/* Page title on phones, where the top bar shows the logo instead */}
             <div className="mb-3 sm:hidden">
               {crumb ? <p className="text-[11px] font-medium text-zinc-400">{crumb.group}</p> : null}
               <h1 className="text-xl font-semibold tracking-tight">{titleFor(pathname)}</h1>
             </div>
-            <div className="page-body flex-1">{offLimits ? null : children}</div>
+            <div className="page-body flex-1">{offLimits ? null : <RefreshBoundary>{children}</RefreshBoundary>}</div>
           </div>
         </main>
       </div>

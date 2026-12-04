@@ -96,6 +96,7 @@ export function AgronomistVisits({ common }: { common: CommonVisitFilters }) {
           setOnlyGaps("");
           setSort("visits");
         }}
+        actions={<ExcelExport id="visits-by-agronomist" fileName="visits-by-agronomist" columns={COLUMNS} rows={() => rows} compact />}
       >
         <div className="filter-field">
           <span className="filter-label">Show</span>
@@ -126,9 +127,6 @@ export function AgronomistVisits({ common }: { common: CommonVisitFilters }) {
         <p className="text-sm text-zinc-500">{data.length ? "No agronomists match these filters." : "No visits in this period."}</p>
       ) : (
       <>
-      <div className="flex justify-end">
-        <ExcelExport id="visits-by-agronomist" fileName="visits-by-agronomist" columns={COLUMNS} rows={() => rows} />
-      </div>
       <div className="table-wrap">
         <table className="data-table">
           <thead>

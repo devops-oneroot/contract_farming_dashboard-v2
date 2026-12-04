@@ -15,6 +15,7 @@ import { AgronomistVisits } from "./agronomist-visits";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { usePerm } from "../lib/use-perm";
+import { useDateRange } from "../lib/date-range";
 
 function fmtTime(s: string) {
   return new Date(s).toLocaleString(undefined, {
@@ -110,8 +111,9 @@ export default function VisitsPage() {
   /** Agronomists picked; none picked means everyone. */
   const [who, setWho] = useState<string[]>([]);
   const whoKey = who.join(",");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // The dates come from the filter bar under the top bar; changing them refetches
+  // below, and the pager's key sends the list back to page one.
+  const { from, to } = useDateRange();
   // Client-side: these narrow what has already arrived.
   const [owed, setOwed] = useState<"" | Owed>("");
   const [query, setQuery] = useState("");
@@ -186,30 +188,10 @@ export default function VisitsPage() {
     };
   }, [visits]);
 
-  const common: CommonVisitFilters = { agronomists, who, setWho, from, setFrom, to, setTo };
+  const common: CommonVisitFilters = { agronomists, who, setWho, from, to };
 
   return (
     <div className="space-y-4">
-      <div className="page-toolbar">
-        <div className="flex min-w-0 items-center gap-2">
-          <MapPin size={20} className="shrink-0 text-brand-600" />
-          <h2 className="text-lg font-semibold">
-            Farm Visits
-            {tab === "recent" && (
-              <>
-                {" "}
-                ({rows.length}
-                {rows.length !== visits.length ? ` of ${visits.length}` : ""})
-              </>
-            )}
-          </h2>
-        </div>
-
-        {tab === "recent" && (
-          <ExcelExport id="visits" fileName="farm-visits" columns={VISIT_COLUMNS} rows={() => rows} />
-        )}
-      </div>
-
       <Tabs
         value={tab}
         onChange={setTab}
@@ -220,8 +202,9 @@ export default function VisitsPage() {
         ]}
       />
 
-      {/* Each tab has its own filter bar; agronomists and dates are shared and
-          carry over when switching. */}
+      {/* Each tab puts its own filters in the bar above (only the open tab is
+          mounted, so only its filters show); agronomists and the dates are
+          shared and carry over when switching. */}
       {tab === "farmers" && <FarmerVisits common={common} />}
       {tab === "agronomists" && <AgronomistVisits common={common} />}
 
@@ -234,6 +217,7 @@ export default function VisitsPage() {
         searchPlaceholder="Farmer name or number"
         active={!!owed}
         onClear={() => setOwed("")}
+        actions={<ExcelExport id="visits" fileName="farm-visits" columns={VISIT_COLUMNS} rows={() => rows} compact />}
       />
       {/* The counts double as the filter. "No next visit" leads because it is
           the one that needs somebody to do something about it. */}

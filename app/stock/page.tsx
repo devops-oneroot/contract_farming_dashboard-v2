@@ -29,6 +29,7 @@ import { ActionBtn, EntryDialog, fmtDate, inr, qty, Stat, type EntryTarget } fro
 import { DistributeDialog } from "./distribute-dialog";
 import { usePerm } from "../lib/use-perm";
 import { RecentActivity, StockHistoryView } from "./stock-history";
+import { ScreenFilters } from "../components/date-range-filter";
 
 type Tab = "overview" | "people" | "history";
 
@@ -313,22 +314,6 @@ function StockPortal() {
         </div>
       </div>
 
-      {/* Header: what this is, and the three things the in-charge does most - Overview only */}
-      {/* {tab === "overview" && (
-      <div className="card flex flex-wrap items-center gap-4 border-l-4 p-4 sm:p-5" style={{ borderLeftColor: "var(--viz-1)" }}>
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15">
-          <Warehouse size={22} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold leading-tight">Stock</h2>
-          <p className="text-xs text-zinc-500">
-            Receive stock into the Warehouse, allocate it to salespeople, and follow every movement.
-          </p>
-        </div>
-        
-      </div>
-      )} */}
-
       {error && <p className="text-sm text-red-600">{error}</p>}
       {notice && (
         <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">{notice}</p>
@@ -484,45 +469,67 @@ function StockPortal() {
         // scrolls its own list inside.
         // Below lg they stack, one card per screen.
         <div className="grid gap-4 lg:grid-cols-2 [&>*]:h-[calc(100dvh-7rem)] [&>*]:min-h-[26rem]">
+          {/* The Warehouse list's search and status filter, on the second line
+              of the bar under the top bar (a portal: not a child of this grid). */}
+          <ScreenFilters
+            onClear={
+              productSearch || statusFilter !== "all"
+                ? () => {
+                    setProductSearch("");
+                    setStatusFilter("all");
+                  }
+                : undefined
+            }
+          >
+            <div className="filter-field wide">
+              <span className="filter-label">Search</span>
+              <div className="relative">
+                <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
+                <input
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Search product"
+                  aria-label="Search product"
+                  className="filter-control pl-8"
+                />
+              </div>
+            </div>
+            {storeLines.length > 0 && (
+              <div className="filter-field w-fit">
+                <span className="filter-label">Status</span>
+                <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["all", `All (${storeLines.length})`, "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"],
+                      ["ok", `${STATUS_CHIP.ok.label} (${statusCount.ok})`, STATUS_CHIP.ok.cls],
+                      ["low", `${STATUS_CHIP.low.label} (${statusCount.low})`, STATUS_CHIP.low.cls],
+                      ["out", `${STATUS_CHIP.out.label} (${statusCount.out})`, STATUS_CHIP.out.cls],
+                    ] as const
+                  ).map(([v, label, cls]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setStatusFilter(v)}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition ${cls} ${
+                        statusFilter === v ? "ring-2 ring-brand-400" : "opacity-80 hover:opacity-100"
+                      }`}
+                    >
+                      {v === "out" && <AlertTriangle size={11} className="-mt-0.5 mr-1 inline" />}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </ScreenFilters>
+
           <div className="card flex min-h-0 flex-col overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <Warehouse size={16} className="text-brand-600" /> Warehouse
                 <span className="font-normal text-zinc-500">· {storeLines.length}</span>
               </h3>
-              <div className="relative w-full sm:w-44">
-                <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
-                <input
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Search product"
-                  className="filter-control pl-8"
-                />
-              </div>
             </div>
-            {storeLines.length > 0 && (
-              <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
-                {(
-                  [
-                    ["all", `All (${storeLines.length})`, "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"],
-                    ["ok", `${STATUS_CHIP.ok.label} (${statusCount.ok})`, STATUS_CHIP.ok.cls],
-                    ["low", `${STATUS_CHIP.low.label} (${statusCount.low})`, STATUS_CHIP.low.cls],
-                    ["out", `${STATUS_CHIP.out.label} (${statusCount.out})`, STATUS_CHIP.out.cls],
-                  ] as const
-                ).map(([v, label, cls]) => (
-                  <button
-                    key={v}
-                    onClick={() => setStatusFilter(v)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${cls} ${
-                      statusFilter === v ? "ring-2 ring-brand-400" : "opacity-80 hover:opacity-100"
-                    }`}
-                  >
-                    {v === "out" && <AlertTriangle size={11} className="-mt-0.5 mr-1 inline" />}
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
             {storeLines.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
                 <PackageOpen size={26} className="text-zinc-400" />
@@ -767,19 +774,34 @@ function StockPortal() {
       {/* ---- Field persons: allocated, sold, in hand, sales ---- */}
       {tab === "people" && rows && (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-full sm:w-72">
-              <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, mobile, region"
-                className="filter-control pl-8"
-              />
+          {/* Search, sort and the quick filters, on the second line of the bar
+              under the top bar. Sort only orders the list, so Clear leaves it. */}
+          <ScreenFilters
+            onClear={
+              search || peopleFilter !== "all"
+                ? () => {
+                    setSearch("");
+                    setPeopleFilter("all");
+                  }
+                : undefined
+            }
+          >
+            <div className="filter-field wide">
+              <span className="filter-label">Search</span>
+              <div className="relative">
+                <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, mobile, region"
+                  aria-label="Search"
+                  className="filter-control pl-8"
+                />
+              </div>
             </div>
-            <label className="flex items-center gap-2 text-xs text-zinc-500">
-              Sort by
-              <Select value={peopleSort} onChange={(e) => setPeopleSort(e.target.value as PeopleSort)} aria-label="Sort by">
+            <label className="filter-field">
+              <span className="filter-label">Sort by</span>
+              <Select value={peopleSort} onChange={(e) => setPeopleSort(e.target.value as PeopleSort)} aria-label="Sort by" className="w-full">
                 <option value="amount">Sales amount</option>
                 <option value="sold">Units sold</option>
                 <option value="through">Sell-through %</option>
@@ -788,32 +810,36 @@ function StockPortal() {
                 <option value="name">Name</option>
               </Select>
             </label>
-          </div>
-          {/* Quick filters, each with how many people it holds. */}
-          <div className="flex flex-wrap gap-1.5">
-            {PEOPLE_FILTERS.map((f) => {
-              const n = (rows ?? []).filter(f.test).length;
-              const on = peopleFilter === f.value;
-              const bad = (f.value === "short" || f.value === "idle") && n > 0;
-              return (
-                <button
-                  key={f.value}
-                  onClick={() => setPeopleFilter(f.value)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                    on
-                      ? "bg-brand-500 text-white"
-                      : bad
-                        ? "bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300"
-                        : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300"
-                  }`}
-                >
-                  {f.value === "short" && <AlertTriangle size={11} />}
-                  {f.label}
-                  <span className={on ? "opacity-80" : "opacity-60"}>{n}</span>
-                </button>
-              );
-            })}
-          </div>
+            {/* Quick filters, each with how many people it holds. */}
+            <div className="filter-field w-fit">
+              <span className="filter-label">Show</span>
+              <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+                {PEOPLE_FILTERS.map((f) => {
+                  const n = (rows ?? []).filter(f.test).length;
+                  const on = peopleFilter === f.value;
+                  const bad = (f.value === "short" || f.value === "idle") && n > 0;
+                  return (
+                    <button
+                      key={f.value}
+                      type="button"
+                      onClick={() => setPeopleFilter(f.value)}
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition ${
+                        on
+                          ? "bg-brand-500 text-white"
+                          : bad
+                            ? "bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300"
+                            : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300"
+                      }`}
+                    >
+                      {f.value === "short" && <AlertTriangle size={11} />}
+                      {f.label}
+                      <span className={on ? "opacity-80" : "opacity-60"}>{n}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </ScreenFilters>
           <div className="table-wrap">
             <table className="data-table">
               <thead>

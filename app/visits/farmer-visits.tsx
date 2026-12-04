@@ -175,8 +175,9 @@ export function FarmerVisits({ common }: { common: CommonVisitFilters }) {
           setNext("");
           setShow("");
         }}
+        actions={<ExcelExport id="visits-by-farmer" fileName="visits-by-farmer" columns={FARMER_COLUMNS} rows={() => rows} compact />}
       >
-        <div className="filter-field">
+        <div className="filter-field wide">
           <span className="filter-label">Taluk</span>
           <Dropdown
             aria-label="Taluk"
@@ -199,6 +200,16 @@ export function FarmerVisits({ common }: { common: CommonVisitFilters }) {
             <option value="overdue">Overdue</option>
             <option value="none">No next visit</option>
             <option value="skipped">Not needed</option>
+          </Select>
+        </div>
+        {/* Sort sits with the filters: it shapes the same list. */}
+        <div className="filter-field">
+          <span className="filter-label">Sort</span>
+          <Select aria-label="Sort farmers" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="w-full">
+            <option value="recent">Recently visited</option>
+            <option value="most">Most visits</option>
+            <option value="longest">Longest since last visit</option>
+            <option value="name">Name</option>
           </Select>
         </div>
       </VisitFilters>
@@ -226,18 +237,6 @@ export function FarmerVisits({ common }: { common: CommonVisitFilters }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="text-zinc-500">Sort</span>
-          <Select aria-label="Sort farmers" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="w-52">
-            <option value="recent">Recently visited</option>
-            <option value="most">Most visits</option>
-            <option value="longest">Longest since last visit</option>
-            <option value="name">Name</option>
-          </Select>
-        </div>
-        <ExcelExport id="visits-by-farmer" fileName="visits-by-farmer" columns={FARMER_COLUMNS} rows={() => rows} />
-      </div>
 
       {loading ? (
         <LoadingBlock />

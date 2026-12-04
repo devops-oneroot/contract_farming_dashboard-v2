@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Check,
   Eye,
@@ -9,12 +9,10 @@ import {
   Lock,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 
@@ -28,7 +26,7 @@ import {
   type RolesConfig,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { LoadingBlock, Loader } from "../components/loading";
+import { LoadingBlock } from "../components/loading";
 import { Select } from "../components/ui";
 import { COLOR_DOT, MODULE_INFO, canDo, roleStyle } from "../lib/rbac";
 
@@ -57,10 +55,10 @@ function permsOf(c: RolesConfig, r: Role): Permissions {
 
 /**
  * Roles & Access - the dashboard's roles (the server's cf_roles table) and
- * what each may do. Add a role, rename it, recolour it, delete one nobody
- * has, and tick what it can view, add, edit and delete in every module.
- * People get a role on the Users page; the server checks these ticks on every
- * request.
+ * what each may do. A list of the roles: add one, rename or recolour it,
+ * delete one nobody has, and open its Access - a popup with what it can view,
+ * add, edit and delete in every module. People get a role on the Users page;
+ * the server checks these ticks on every request.
  */
 export default function RolesPage() {
   const { admin } = useAuth();
@@ -69,11 +67,9 @@ export default function RolesPage() {
   const mayDelete = canDo(admin, "roles", "delete");
 
   const [config, setConfig] = useState<RolesConfig | null>(null);
-  const [selected, setSelected] = useState<AdminRole | null>(null);
-  const [draft, setDraft] = useState<Permissions>({});
   const [dialog, setDialog] = useState<"new" | Role | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  /** The role whose access popup is open, by key - so it reads the fresh role after a save. */
+  const [accessKey, setAccessKey] = useState<AdminRole | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -82,37 +78,204 @@ export default function RolesPage() {
     setError(bad);
   };
 
-  const load = useCallback(async (keep?: AdminRole | null) => {
+  const load = useCallback(async () => {
     try {
-      const c = await api.getRoles();
-      setConfig(c);
-      const pick = c.roles.find((r) => r.key === keep) ?? c.roles.find((r) => !r.locked) ?? c.roles[0];
-      setSelected(pick?.key ?? null);
-      setDraft(pick ? permsOf(c, pick) : {});
+      setConfig(await api.getRoles());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load roles");
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load only sets state once the fetch it starts has answered
     load();
   }, [load]);
 
-  const current = config?.roles.find((r) => r.key === selected) ?? null;
-  const locked = !!(current?.locked ?? current?.fixed);
-  const readOnly = locked || !mayEdit;
-  const saved = useMemo(() => (config && current ? permsOf(config, current) : {}), [config, current]);
-  const offered = (m: string): PermAction[] => config?.moduleActions?.[m] ?? ALL;
-  const changed = !!config && !locked && config.modules.some((m) => !sameSet(draft[m], saved[m]));
-
-  const pick = (r: Role) => {
-    if (changed && !window.confirm(`Discard the unsaved access changes for ${current?.label}?`)) return;
-    setSelected(r.key);
-    setDraft(config ? permsOf(config, r) : {});
+  const remove = async (r: Role) => {
+    if (!window.confirm(`Delete the ${r.label} role? This cannot be undone.`)) return;
     say(null);
+    try {
+      await api.deleteRole(r.key);
+      await load();
+      say(`${r.label} deleted.`);
+    } catch (e) {
+      say(null, e instanceof Error ? e.message : "Could not delete the role");
+    }
   };
+
+  if (!config) return error ? <p className="text-sm text-red-600">{error}</p> : <LoadingBlock />;
+
+  const accessRole = config.roles.find((r) => r.key === accessKey) ?? null;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          <ShieldCheck size={16} className="text-brand-600" />
+          {config.roles.length} role{config.roles.length === 1 ? "" : "s"}
+        </span>
+        {mayAdd && (
+          <button
+            onClick={() => setDialog("new")}
+            className="ml-auto flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
+          >
+            <Plus size={15} /> Add role
+          </button>
+        )}
+      </div>
+
+      {notice && (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {notice}
+        </p>
+      )}
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
+
+      {/* The roles: fits the window and scrolls inside, its header pinned. */}
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Description</th>
+              <th className="text-center">Users</th>
+              <th className="text-center">Modules</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {config.roles.map((r) => {
+              const isLocked = !!(r.locked ?? r.fixed);
+              const users = r.users ?? 0;
+              const deleteBlock = r.system
+                ? "Built-in role - cannot be deleted"
+                : users
+                  ? `${users} user${users === 1 ? " has" : "s have"} this role - give them another role first`
+                  : null;
+              return (
+                <tr key={r.key}>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${roleStyle(r)}`}>
+                        {isLocked && <Lock size={11} />} {r.label}
+                      </span>
+                      {r.system && <span className="text-[10px] uppercase tracking-wide text-zinc-400">Built-in</span>}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-zinc-400">{r.key}</div>
+                  </td>
+                  <td className="max-w-xs text-sm text-zinc-600 dark:text-zinc-400">{r.description || "-"}</td>
+                  <td className="text-center tabular-nums">{users}</td>
+                  <td className="text-center tabular-nums">{isLocked ? "All" : `${r.modules.length} / ${config.modules.length}`}</td>
+                  <td>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        onClick={() => {
+                          say(null);
+                          setAccessKey(r.key);
+                        }}
+                        title="See and change what this role can do"
+                        className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-300"
+                      >
+                        <KeyRound size={14} /> Access
+                      </button>
+                      {mayEdit && (
+                        <button
+                          onClick={() => setDialog(r)}
+                          title="Rename, describe or recolour"
+                          className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                        >
+                          <Pencil size={14} /> Edit
+                        </button>
+                      )}
+                      {mayDelete && (
+                        <button
+                          onClick={() => remove(r)}
+                          disabled={!!deleteBlock}
+                          title={deleteBlock ?? "Delete this role"}
+                          className="flex items-center gap-1.5 rounded-lg bg-red-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {dialog && (
+        <RoleDialog
+          editing={dialog === "new" ? null : dialog}
+          roles={config.roles}
+          onClose={() => setDialog(null)}
+          onSaved={async (role, msg) => {
+            const added = dialog === "new";
+            setDialog(null);
+            await load();
+            say(msg);
+            // A new role has no access yet: straight on to ticking it.
+            if (added) setAccessKey(role.key);
+          }}
+        />
+      )}
+
+      {accessRole && (
+        <RoleAccessDialog
+          key={accessRole.key}
+          role={accessRole}
+          config={config}
+          mayEdit={mayEdit}
+          onClose={() => setAccessKey(null)}
+          onSaved={async (msg) => {
+            await load();
+            say(msg);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * One role's access, in a popup the size of the map popups: a tick per module
+ * and action, the module list scrolling inside while the header (which role,
+ * Save) stays put. Closing with unsaved ticks asks first.
+ */
+function RoleAccessDialog({
+  role,
+  config,
+  mayEdit,
+  onClose,
+  onSaved,
+}: {
+  role: Role;
+  config: RolesConfig;
+  mayEdit: boolean;
+  onClose: () => void;
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const locked = !!(role.locked ?? role.fixed);
+  const readOnly = locked || !mayEdit;
+  const saved = useMemo(() => permsOf(config, role), [config, role]);
+  const [draft, setDraft] = useState<Permissions>(() => permsOf(config, role));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const offered = (m: string): PermAction[] => config.moduleActions?.[m] ?? ALL;
+  const changed = !locked && config.modules.some((m) => !sameSet(draft[m], saved[m]));
+
+  const close = useCallback(() => {
+    if (changed && !window.confirm(`Discard the unsaved access changes for ${role.label}?`)) return;
+    onClose();
+  }, [changed, onClose, role.label]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
 
   const setModule = (m: string, list: PermAction[]) =>
     setDraft((d) => {
@@ -131,7 +294,6 @@ export default function RolesPage() {
 
   /** A whole column: on if any offered module lacks it, else off. */
   const toggleColumn = (a: PermAction) => {
-    if (!config) return;
     const mods = config.modules.filter((m) => offered(m).includes(a));
     const allOn = mods.every((m) => draft[m]?.includes(a));
     setDraft((d) => {
@@ -147,163 +309,143 @@ export default function RolesPage() {
   };
 
   const saveAccess = async () => {
-    if (!current) return;
     setSaving(true);
-    say(null);
+    setError(null);
     try {
-      await api.updateRole(current.key, { permissions: draft });
-      await load(current.key);
-      say(`${current.label}: access saved. It takes effect within half a minute.`);
+      await api.updateRole(role.key, { permissions: draft });
+      await onSaved(`${role.label}: access saved. It takes effect within half a minute.`);
     } catch (e) {
-      say(null, e instanceof Error ? e.message : "Could not save access");
+      setError(e instanceof Error ? e.message : "Could not save access");
     } finally {
       setSaving(false);
     }
   };
 
-  const remove = async (r: Role) => {
-    if (!window.confirm(`Delete the ${r.label} role? This cannot be undone.`)) return;
-    say(null);
-    try {
-      await api.deleteRole(r.key);
-      await load(selected === r.key ? null : selected);
-      say(`${r.label} deleted.`);
-    } catch (e) {
-      say(null, e instanceof Error ? e.message : "Could not delete the role");
-    }
-  };
-
-  if (!config) return error ? <p className="text-sm text-red-600">{error}</p> : <LoadingBlock />;
-
   const openCount = config.modules.filter((m) => (locked ? true : draft[m]?.includes("view"))).length;
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15">
-          <KeyRound size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">Roles & Access</h2>
-          <p className="text-xs text-zinc-500">
-            The roles people can have, and what each can view, add, edit and delete. Give someone a role on the{" "}
-            <Link href="/account" className="font-medium text-brand-600 hover:underline">
-              Users
-            </Link>{" "}
-            page.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => {
-              setLoading(true);
-              load(selected);
-            }}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            {loading ? <Loader /> : <RefreshCw size={15} />} Refresh
-          </button>
-          {mayAdd && (
-            <button
-              onClick={() => setDialog("new")}
-              className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              <Plus size={15} /> Add role
-            </button>
-          )}
-        </div>
-      </div>
-
-      {notice && (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-          {notice}
-        </p>
-      )}
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
-
-      {/* Roles */}
-      <div className="card overflow-hidden">
-        <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
-          <ShieldCheck size={15} className="text-brand-600" />
-          <span className="text-sm font-semibold">
-            {config.roles.length} role{config.roles.length === 1 ? "" : "s"}
+  return createPortal(
+    <div className="modal-backdrop" onClick={close}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Access for ${role.label}`}
+        onClick={(e) => e.stopPropagation()}
+        className="modal-panel flex h-[92dvh] flex-col overflow-hidden sm:h-[85vh] sm:max-w-4xl"
+      >
+        {/* Which role, what it can open, and Save - fixed while the modules scroll. */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+          <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Access for</span>
+          <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold ring-2 ring-brand-500/20 ${roleStyle(role)}`}>
+            {locked && <Lock size={12} />} {role.label}
           </span>
-          <span className="text-xs text-zinc-500">Pick a role to see and change its access below.</span>
+          <span className="text-xs text-zinc-500">
+            {locked
+              ? "Always has full access to everything - cannot be changed."
+              : `Can open ${openCount} module${openCount === 1 ? "" : "s"}.`}
+            {!locked && !mayEdit && " You can view this but not change it."}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {!readOnly && changed && (
+              <button
+                onClick={() => setDraft(saved)}
+                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900"
+              >
+                <RotateCcw size={14} /> Discard
+              </button>
+            )}
+            {!readOnly && (
+              <button
+                onClick={saveAccess}
+                disabled={!changed || saving}
+                className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
+              >
+                <Save size={14} /> {saving ? "Saving…" : changed ? "Save access" : "Saved"}
+              </button>
+            )}
+            <button onClick={close} aria-label="Close" className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900">
+              <X size={18} />
+            </button>
+          </div>
         </div>
-        <div className="scroll-thin overflow-x-auto">
-          <table className="data-table">
+        {error && <p className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
+
+        {/* The modules scroll here; the column heads stay pinned. */}
+        <div className="scroll-thin min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-zinc-50 dark:[&_thead_th]:bg-zinc-900">
+          <table className="data-table compact">
             <thead>
               <tr>
-                <th>Role</th>
-                <th>Description</th>
-                <th className="text-center">Users</th>
-                <th className="text-center">Modules</th>
-                <th></th>
+                <th>Module</th>
+                {ACTIONS.map((a) => (
+                  <th key={a.key} className="text-center">
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => toggleColumn(a.key)}
+                      title={readOnly ? undefined : `Tick or clear ${a.label} for every module`}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-zinc-100 disabled:hover:bg-transparent dark:hover:bg-zinc-800"
+                    >
+                      <a.icon size={13} /> {a.label}
+                    </button>
+                  </th>
+                ))}
+                <th className="text-center">Full access</th>
               </tr>
             </thead>
             <tbody>
-              {config.roles.map((r) => {
-                const on = r.key === selected;
-                const isLocked = !!(r.locked ?? r.fixed);
-                const users = r.users ?? 0;
-                const deleteBlock = r.system
-                  ? "Built-in role - cannot be deleted"
-                  : users
-                    ? `${users} user${users === 1 ? " has" : "s have"} this role - give them another role first`
-                    : null;
+              {config.modules.map((m) => {
+                const have = locked ? offered(m) : (draft[m] ?? []);
+                const full = offered(m).every((a) => have.includes(a));
                 return (
-                  <tr
-                    key={r.key}
-                    onClick={() => pick(r)}
-                    className={`cursor-pointer ${on ? "bg-brand-50/60 dark:bg-brand-500/10" : ""}`}
-                  >
+                  <tr key={m} className={have.includes("view") ? "" : "opacity-70"}>
                     <td>
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${roleStyle(r)}`}>
-                          {isLocked && <Lock size={11} />} {r.label}
-                        </span>
-                        {r.system && <span className="text-[10px] uppercase tracking-wide text-zinc-400">Built-in</span>}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-zinc-400">{r.key}</div>
+                      <div className="font-medium">{MODULE_INFO[m]?.label ?? m}</div>
+                      {offered(m).length === 1 && <div className="text-[11px] text-zinc-400">View only module</div>}
                     </td>
-                    <td className="max-w-xs text-sm text-zinc-600 dark:text-zinc-400">{r.description || "-"}</td>
-                    <td className="text-center tabular-nums">{users}</td>
-                    <td className="text-center tabular-nums">
-                      {isLocked ? "All" : `${r.modules.length} / ${config.modules.length}`}
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => pick(r)}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
-                            on
-                              ? "border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-300"
-                              : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-                          }`}
-                        >
-                          <KeyRound size={14} /> Access
-                        </button>
-                        {mayEdit && (
+                    {ACTIONS.map((a) => {
+                      if (!offered(m).includes(a.key)) {
+                        return (
+                          <td key={a.key} className="text-center text-zinc-300 dark:text-zinc-700">
+                            -
+                          </td>
+                        );
+                      }
+                      const on = have.includes(a.key);
+                      return (
+                        <td key={a.key} className="text-center">
                           <button
-                            onClick={() => setDialog(r)}
-                            title="Rename, describe or recolour"
-                            className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => toggle(m, a.key)}
+                            aria-pressed={on}
+                            aria-label={`${role.label}: ${a.label} ${MODULE_INFO[m]?.label ?? m}`}
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-md ring-1 transition ${
+                              on
+                                ? a.key === "delete"
+                                  ? "bg-red-500 text-white ring-red-500"
+                                  : "bg-brand-500 text-white ring-brand-500"
+                                : "bg-white text-transparent ring-zinc-300 hover:ring-brand-400 dark:bg-zinc-950 dark:ring-zinc-700"
+                            } ${readOnly ? "cursor-not-allowed opacity-60" : ""}`}
                           >
-                            <Pencil size={14} /> Edit
+                            <Check size={14} />
                           </button>
-                        )}
-                        {mayDelete && (
-                          <button
-                            onClick={() => remove(r)}
-                            disabled={!!deleteBlock}
-                            title={deleteBlock ?? "Delete this role"}
-                            className="flex items-center gap-1.5 rounded-lg bg-red-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Trash2 size={14} /> Delete
-                          </button>
-                        )}
-                      </div>
+                        </td>
+                      );
+                    })}
+                    <td className="text-center">
+                      <button
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => setModule(m, full ? [] : offered(m))}
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 transition ${
+                          full
+                            ? "bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30"
+                            : have.length
+                              ? "bg-zinc-50 text-zinc-600 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700"
+                              : "text-zinc-400 ring-zinc-200 hover:text-brand-600 dark:ring-zinc-800"
+                        } ${readOnly ? "cursor-not-allowed" : ""}`}
+                      >
+                        {full ? "Full" : have.length ? "Partial" : "No access"}
+                      </button>
                     </td>
                   </tr>
                 );
@@ -311,145 +453,14 @@ export default function RolesPage() {
             </tbody>
           </table>
         </div>
+
+        <p className="border-t border-zinc-200 px-4 py-2.5 text-[11px] text-zinc-400 dark:border-zinc-800">
+          View lets a role open the module. Add, Edit and Delete need View, so ticking one ticks View too, and clearing View
+          clears the rest. The server checks these on every request, so a hidden button cannot be worked around.
+        </p>
       </div>
-
-      {/* The selected role's access */}
-      {current && (
-        <div className="card overflow-hidden">
-          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
-            <Users size={15} className="text-brand-600" />
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${roleStyle(current)}`}>{current.label}</span>
-            <span className="text-xs text-zinc-500">
-              {locked
-                ? "Always has full access to everything - cannot be changed."
-                : `Can open ${openCount} module${openCount === 1 ? "" : "s"}.`}
-              {!locked && !mayEdit && " You can view this but not change it."}
-            </span>
-            {!readOnly && (
-              <div className="ml-auto flex gap-2">
-                {changed && (
-                  <button
-                    onClick={() => setDraft(saved)}
-                    className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900"
-                  >
-                    <RotateCcw size={14} /> Discard
-                  </button>
-                )}
-                <button
-                  onClick={saveAccess}
-                  disabled={!changed || saving}
-                  className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
-                >
-                  <Save size={14} /> {saving ? "Saving…" : changed ? "Save access" : "Saved"}
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="scroll-thin overflow-x-auto">
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>Module</th>
-                  {ACTIONS.map((a) => (
-                    <th key={a.key} className="text-center">
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => toggleColumn(a.key)}
-                        title={readOnly ? undefined : `Tick or clear ${a.label} for every module`}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-zinc-100 disabled:hover:bg-transparent dark:hover:bg-zinc-900"
-                      >
-                        <a.icon size={13} /> {a.label}
-                      </button>
-                    </th>
-                  ))}
-                  <th className="text-center">Full access</th>
-                </tr>
-              </thead>
-              <tbody>
-                {config.modules.map((m) => {
-                  const have = locked ? offered(m) : draft[m] ?? [];
-                  const full = offered(m).every((a) => have.includes(a));
-                  return (
-                    <tr key={m} className={have.includes("view") ? "" : "opacity-70"}>
-                      <td>
-                        <div className="font-medium">{MODULE_INFO[m]?.label ?? m}</div>
-                        {offered(m).length === 1 && <div className="text-[11px] text-zinc-400">View only module</div>}
-                      </td>
-                      {ACTIONS.map((a) => {
-                        if (!offered(m).includes(a.key)) {
-                          return (
-                            <td key={a.key} className="text-center text-zinc-300 dark:text-zinc-700">
-                              -
-                            </td>
-                          );
-                        }
-                        const on = have.includes(a.key);
-                        return (
-                          <td key={a.key} className="text-center">
-                            <button
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => toggle(m, a.key)}
-                              aria-pressed={on}
-                              aria-label={`${current.label}: ${a.label} ${MODULE_INFO[m]?.label ?? m}`}
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded-md ring-1 transition ${
-                                on
-                                  ? a.key === "delete"
-                                    ? "bg-red-500 text-white ring-red-500"
-                                    : "bg-brand-500 text-white ring-brand-500"
-                                  : "bg-white text-transparent ring-zinc-300 hover:ring-brand-400 dark:bg-zinc-950 dark:ring-zinc-700"
-                              } ${readOnly ? "cursor-not-allowed opacity-60" : ""}`}
-                            >
-                              <Check size={14} />
-                            </button>
-                          </td>
-                        );
-                      })}
-                      <td className="text-center">
-                        <button
-                          type="button"
-                          disabled={readOnly}
-                          onClick={() => setModule(m, full ? [] : offered(m))}
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 transition ${
-                            full
-                              ? "bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30"
-                              : have.length
-                                ? "bg-zinc-50 text-zinc-600 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700"
-                                : "text-zinc-400 ring-zinc-200 hover:text-brand-600 dark:ring-zinc-800"
-                          } ${readOnly ? "cursor-not-allowed" : ""}`}
-                        >
-                          {full ? "Full" : have.length ? "Partial" : "No access"}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <p className="text-xs text-zinc-400">
-        View lets a role open the module. Add, Edit and Delete need View, so ticking one ticks View too, and clearing
-        View clears the rest. Built-in roles can be renamed but not deleted, and a role can only be deleted once nobody
-        has it. The server checks these on every request, so a hidden button cannot be worked around.
-      </p>
-
-      {dialog && (
-        <RoleDialog
-          editing={dialog === "new" ? null : dialog}
-          roles={config.roles}
-          onClose={() => setDialog(null)}
-          onSaved={async (role, msg) => {
-            setDialog(null);
-            await load(role.key);
-            say(msg);
-          }}
-        />
-      )}
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -498,7 +509,7 @@ function RoleDialog({
         onSaved(
           role,
           `${role.label} added${copyFrom ? " with the same access as " + (roles.find((r) => r.key === copyFrom)?.label ?? copyFrom) : ""}. ${
-            copyFrom ? "Adjust its access below if needed." : "Tick what it can do below."
+            copyFrom ? "Adjust its access if needed." : "Tick what it can do."
           }`
         );
       }

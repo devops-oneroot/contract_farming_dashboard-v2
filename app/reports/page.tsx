@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AudioLines, ChevronRight, ClipboardList, FileDown, Info, Loader2, Paperclip } from "lucide-react";
+import { AudioLines, ChevronRight, Download, Info, Loader2, Paperclip } from "lucide-react";
 import { api, DailyReport, Person, SessionAudioSegment } from "../lib/api";
 import { DayDetailModal } from "../components/day-detail-modal";
 import { fmtDuration, SessionAudioModal } from "../components/session-audio-modal";
 import { AttendanceChip, fmtClock, hm, PresenceBadge, presenceOf } from "../components/attendance-status";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
-import { ExcelExport, type ExportColumn } from "../components/excel-export";
+import { ScreenFilters } from "../components/date-range-filter";
+import { DOWNLOAD_BTN, ExcelExport, type ExportColumn } from "../components/excel-export";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
+import { useDateRange } from "../lib/date-range";
 
 /** Today as YYYY-MM-DD in the browser's timezone (toISOString is UTC: still yesterday before 05:30 IST). */
 const localToday = () => {
@@ -68,24 +69,39 @@ export default function ReportsPage() {
     null
   );
 
-  /** The days shown. Opens on today; empty shows every report. */
-  const [from, setFrom] = useState(localToday);
-  const [to, setTo] = useState(localToday);
+  /**
+   * The days shown, from the bar under the top bar (shared with every screen).
+   * Opens on today until a range is picked there; empty shows every report.
+   */
+  const { from, to } = useDateRange();
   /** One salesperson, or "" for everyone. */
   const [who, setWho] = useState("");
   const [agents, setAgents] = useState<Person[]>([]);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  /** Sets the filters and shows the loader while the new list is fetched. */
-  const applyFilters = (next: { from?: string; to?: string; who?: string }) => {
+  /** Shows the loader, and drops a stale error, while the new list is fetched. */
+  const startLoading = () => {
     setLoading(true);
     setError(null);
     setDownloadError(null);
-    if (next.from !== undefined) setFrom(next.from);
-    if (next.to !== undefined) setTo(next.to);
-    if (next.who !== undefined) setWho(next.who);
   };
+
+  /** Picks the salesperson and shows the loader while the new list is fetched. */
+  const pickWho = (next: string) => {
+    startLoading();
+    setWho(next);
+  };
+
+  // The dates change from the bar above, not through pickWho, so the
+  // loader is started here, while rendering, the moment the range moves (no
+  // effect: that would paint the old list for a frame first).
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    startLoading();
+  }
 
   useEffect(() => {
     api.listAgronomists().then(setAgents).catch(() => {});
@@ -106,7 +122,6 @@ export default function ReportsPage() {
   const { pageItems, pager } = usePaged(reports);
   const date = from && from === to ? from : "";
   const isToday = date === localToday();
-  const filtered = !!(who || from || to);
 
   /**
    * The PDF covers the dates and salesperson picked: one person or the whole
@@ -143,16 +158,13 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <ClipboardList size={20} className="text-brand-600" />
-        <h2 className="text-lg font-semibold">Daily Reports</h2>
-      </div>
-
-      {/* Filters and downloads on one line; wraps only when the screen is narrow. */}
-      <div className="card flex flex-wrap items-end gap-3 p-3 text-sm [&>.filter-field:not(.wide)]:w-full sm:[&>.filter-field:not(.wide)]:w-40 lg:[&>.filter-field:first-child]:w-52">
+      {/* The salesperson filter and the downloads sit on the second line of the
+          bar under the top bar, beside the dates; the bar's one Clear filter
+          calls onClear. */}
+      <ScreenFilters onClear={who ? () => pickWho("") : undefined}>
         <div className="filter-field">
           <span className="filter-label">Salesperson</span>
-          <Select aria-label="Salesperson" value={who} onChange={(e) => applyFilters({ who: e.target.value })} className="w-full">
+          <Select aria-label="Salesperson" value={who} onChange={(e) => pickWho(e.target.value)} className="w-full">
             <option value="">All salespeople</option>
             {agents.map((a) => (
               <option key={a._id} value={a._id}>
@@ -161,54 +173,49 @@ export default function ReportsPage() {
             ))}
           </Select>
         </div>
-        <DateRangeFilter
-          onClear={filtered ? () => applyFilters({ from: "", to: "", who: "" }) : undefined}
-          from={from}
-          to={to}
-          onChange={(f, t) => applyFilters({ from: f, to: t })}
-        />
 
-        {/* Downloads at the end of the same line. On a phone the two buttons
-            share the full width. */}
-        <div className="filter-field wide w-full sm:ml-auto sm:w-auto">
-          <span className="filter-label">Download</span>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-            <button
-              type="button"
-              onClick={downloadPdf}
-              disabled={!!pdfBlocked || downloading}
-              title={
-                pdfBlocked ||
-                `Download ${who ? agents.find((x) => x._id === who)?.name || "this salesperson" : "the whole team"}, ${rangeText}.`
-              }
-              className="inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm shadow-brand-600/25 transition hover:bg-brand-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
-            >
-              {downloading ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
-              {downloading ? "Preparing…" : "Download PDF"}
-            </button>
-            <ExcelExport
-              id="daily-reports"
-              fileName="daily-reports"
-              columns={REPORT_COLUMNS}
-              rows={() => reports}
-              label="Download Excel"
-              className="inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-600/30 bg-emerald-50 px-4 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.98] dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
-            />
-          </div>
-        </div>
-
-        {/* Only when there is something to say: a failed download, or why the PDF is off. */}
-        {(downloadError || pdfBlocked) && (
-          <p
-            className={`flex w-full min-w-0 items-start gap-1.5 text-xs leading-5 ${
-              downloadError ? "text-red-600" : "text-amber-700 dark:text-amber-400"
-            }`}
+        {/* The downloads, "⬇ PDF" and "⬇ Excel", at the end of the bar's row. */}
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            PDF
+          </span>
+          <button
+            type="button"
+            onClick={downloadPdf}
+            disabled={!!pdfBlocked || downloading}
+            aria-label={downloading ? "Preparing PDF…" : "Download PDF"}
+            title={
+              downloading
+                ? "Preparing PDF…"
+                : `Download PDF: ${
+                    pdfBlocked ||
+                    `${who ? agents.find((x) => x._id === who)?.name || "this salesperson" : "the whole team"}, ${rangeText}.`
+                  }`
+            }
+            className={DOWNLOAD_BTN}
           >
-            <Info size={14} className="mt-0.5 shrink-0" />
-            <span>{downloadError || `PDF: ${pdfBlocked} Excel downloads the rows below.`}</span>
-          </p>
-        )}
-      </div>
+            {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
+          </button>
+        </div>
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            Export
+          </span>
+          <ExcelExport id="daily-reports" fileName="daily-reports" columns={REPORT_COLUMNS} rows={() => reports} compact />
+        </div>
+      </ScreenFilters>
+
+      {/* Only when there is something to say: a failed download, or why the PDF is off. */}
+      {(downloadError || pdfBlocked) && (
+        <p
+          className={`flex min-w-0 items-start gap-1.5 text-xs leading-5 ${
+            downloadError ? "text-red-600" : "text-amber-700 dark:text-amber-400"
+          }`}
+        >
+          <Info size={14} className="mt-0.5 shrink-0" />
+          <span>{downloadError || `PDF: ${pdfBlocked} Excel downloads the rows below.`}</span>
+        </p>
+      )}
 
       {!loading && !error && reports.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

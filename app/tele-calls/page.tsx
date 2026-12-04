@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CalendarClock, History, MessageSquareText, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CalendarClock, History, MessageSquareText, Search } from "lucide-react";
 
 import { api, type PlaceFilter, type TeleCall, type TeleCallTab, type TeleCallsPage } from "../lib/api";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { useDateRange } from "../lib/date-range";
+import { ScreenFilters } from "../components/date-range-filter";
 import { PlaceFilters } from "../components/place-filter";
 import { LoadingOverlay } from "../components/loading";
 import { AudioPlayer } from "../components/audio-player";
@@ -58,9 +59,18 @@ export default function TeleCallsPage() {
   const [place, setPlace] = useState<PlaceFilter>({});
   const [reloadKey, setReloadKey] = useState(0);
   const [open, setOpen] = useState<TeleCall | null>(null);
-  // Date filter (IST days), sent to the server with the rest.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Date filter (IST days) from the bar under the top bar, sent to the server
+  // with the rest.
+  const { from, to } = useDateRange();
+
+  // A new range goes back to page one. It is picked in the bar rather than
+  // here, so this notices the change while rendering instead of in a handler.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -90,6 +100,44 @@ export default function TeleCallsPage() {
           Calling through Exotel is not set up on the server yet (missing {data.calling.missing.join(", ")}). You can still see and edit past calls.
         </p>
       )}
+
+      {/* Search and place filters: on the second line of the bar under the top bar.
+          The tabs below are views, not filters, so they stay here. */}
+      <ScreenFilters
+        onClear={
+          query || placeOn
+            ? () => {
+                setQuery("");
+                setPlace({});
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by lead name or phone…"
+              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
+            />
+          </div>
+        </div>
+        <PlaceFilters
+          places={data?.places ?? []}
+          value={place}
+          onChange={(p) => {
+            setPlace(p);
+            setPage(1);
+          }}
+        />
+      </ScreenFilters>
 
       {/* Tabs */}
       <div className="grid grid-cols-3 gap-2">
@@ -127,61 +175,6 @@ export default function TeleCallsPage() {
       </div>
 
       <div className="card overflow-hidden">
-        {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-        <div className="filter-row">
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-          <button
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
-          <div className="relative min-w-[12rem] flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search by lead name or phone…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
-            />
-          </div>
-        </div>
-
-        <div className="filter-bar border-b border-zinc-100 px-3 py-3 dark:border-zinc-800">
-          <PlaceFilters
-            places={data?.places ?? []}
-            value={place}
-            onChange={(p) => {
-              setPlace(p);
-              setPage(1);
-            }}
-          />
-          <DateRangeFilter
-            onClear={
-              (from || to || placeOn)
-                ? () => {
-                    setPlace({});
-                    setFrom("");
-                    setTo("");
-                    setPage(1);
-                  }
-                : undefined
-            }
-            label="Called"
-            from={from}
-            to={to}
-            onChange={(f, t) => {
-              setFrom(f);
-              setTo(t);
-              setPage(1);
-            }}
-          />
-        </div>
-        </div>
-
         {error && <p className="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
 
         <div className="fill-scroll scroll-thin relative overflow-auto">

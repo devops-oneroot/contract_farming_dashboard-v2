@@ -5,6 +5,7 @@ import { Plus, Trash2, Pencil, X, Search, Package, Sprout } from "lucide-react";
 import { api, Product } from "../lib/api";
 import { LoadingBlock } from "./loading";
 import { Pagination } from "./pagination";
+import { ScreenFilters } from "./date-range-filter";
 import { usePerm } from "../lib/use-perm";
 
 /**
@@ -47,7 +48,7 @@ const PAGE_SIZE = 20;
 export function ProductsManager() {
   const perm = usePerm("products");
   const [products, setProducts] = useState<Product[]>([]);
-  /** Matches across every page, so the heading is not just this page's count. */
+  /** Matches across every page, so the pager is not just this page's count. */
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
@@ -203,33 +204,36 @@ export function ProductsManager() {
 
   return (
     <div>
-      <div className="page-toolbar">
-        <h2 className="text-lg font-semibold">
-          Products <span className="text-zinc-400">({total})</span>
-        </h2>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-64">
+      {/* The search renders in the bar under the top bar (a portal). */}
+      <ScreenFilters onClear={query ? () => search("") : undefined}>
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
             <Search
               size={15}
               className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
             />
             <input
+              aria-label="Search"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="Search products…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-8 pr-3 text-sm dark:border-zinc-700"
+              placeholder="Products…"
+              className="filter-control pl-8"
             />
           </div>
-          {perm.add && (
-            <button
-              onClick={openNew}
-              className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              <Plus size={16} /> Add product
-            </button>
-          )}
         </div>
-      </div>
+      </ScreenFilters>
+
+      {perm.add && (
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+          <button
+            onClick={openNew}
+            className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
+          >
+            <Plus size={16} /> Add product
+          </button>
+        </div>
+      )}
 
       {error && !open && <p className="mb-4 text-sm text-red-600">{error}</p>}
 

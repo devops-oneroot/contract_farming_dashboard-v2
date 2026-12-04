@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ACCENTS } from "../../components/theme-toggle";
-import { AlertTriangle, Check, CheckCircle2, Clock, MessageCircle, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Clock, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
 
 import { api, type WhatsappReportInfo, type WhatsappReportSettings } from "../../lib/api";
 import { LoadingBlock } from "../../components/loading";
@@ -113,18 +113,8 @@ export default function WhatsappReportPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15">
-          <MessageCircle size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">Daily report on WhatsApp</h2>
-          <p className="text-xs text-zinc-500">
-            Every day, Sundays included, the whole team&apos;s day goes out as one PDF: a summary of every field executive
-            (attendance, km, visits, onboarding, sales, stock, report filed or not), then each one&apos;s full day report.
-          </p>
-        </div>
+      {/* Actions */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <button
           onClick={save}
           disabled={!dirty || saving}

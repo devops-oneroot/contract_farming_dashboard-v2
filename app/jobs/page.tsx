@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Briefcase, Eye, EyeOff, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Briefcase, Eye, EyeOff, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { api, type WebsiteJob, type WebsiteJobInput } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { LoadingOverlay } from "../components/loading";
 import { Select } from "../components/ui";
+import { ScreenFilters } from "../components/date-range-filter";
 
 const FALLBACK_DEPARTMENTS = ["Agronomy", "Store", "Trade", "Sales", "Marketing", "Operations", "Technology", "Finance", "Other"];
 const FALLBACK_TYPES = ["Full-time", "Part-time", "Contract", "Internship"];
@@ -106,11 +107,6 @@ export default function JobsPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <h2 className="flex items-center gap-2 text-xl font-semibold">
-        <Briefcase size={20} className="text-brand-600" /> Jobs
-        <span className="text-sm font-normal text-zinc-500">· open roles on the website</span>
-      </h2>
-
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ["All roles", all.length],
@@ -130,24 +126,34 @@ export default function JobsPage() {
         <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">{notice}</p>
       )}
 
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 p-3 sm:flex-nowrap dark:border-zinc-800">
-          <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+      {/* Search, department and status render in the bar under the top bar (a portal). */}
+      <ScreenFilters
+        onClear={
+          search || department || status
+            ? () => {
+                setSearch("");
+                setDepartment("");
+                setStatus("");
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search role or location"
+              placeholder="Role or location"
               aria-label="Search jobs"
-              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700"
+              className="filter-control pl-8"
             />
           </div>
-          <Select
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-            aria-label="Department"
-            className="!w-auto min-w-0 flex-1 sm:!w-44 sm:flex-none"
-          >
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Department</span>
+          <Select value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Department">
             <option value="">All departments</option>
             {departments.map((d) => (
               <option key={d} value={d}>
@@ -155,33 +161,28 @@ export default function JobsPage() {
               </option>
             ))}
           </Select>
-          <Select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as "" | "true" | "false")}
-            aria-label="Status"
-            className="!w-auto min-w-0 flex-1 sm:!w-36 sm:flex-none"
-          >
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Status</span>
+          <Select value={status} onChange={(e) => setStatus(e.target.value as "" | "true" | "false")} aria-label="Status">
             <option value="">All statuses</option>
             <option value="true">Live</option>
             <option value="false">Hidden</option>
           </Select>
-          <div className="ml-auto flex shrink-0 gap-2">
-            <button
-              onClick={reload}
-              className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-zinc-300 px-3 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              <RefreshCw size={15} /> Refresh
-            </button>
-            {mayAdd && (
-              <button
-                onClick={() => setDialog("new")}
-                className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600"
-              >
-                <Plus size={15} /> Add role
-              </button>
-            )}
-          </div>
         </div>
+      </ScreenFilters>
+
+      <div className="card overflow-hidden">
+        {mayAdd && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-100 p-3 dark:border-zinc-800">
+            <button
+              onClick={() => setDialog("new")}
+              className="flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600"
+            >
+              <Plus size={15} /> Add role
+            </button>
+          </div>
+        )}
 
         <div className="relative fill-scroll scroll-thin overflow-y-auto overflow-x-hidden">
           {/* Loading: a spinner centred over the table. */}

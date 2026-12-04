@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banana, Clock, Droplets, FilterX, FlaskConical, MessageSquareText, History, Landmark, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
+import { Banana, Clock, Droplets, FlaskConical, History, Landmark, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
 
 import { api, type EnquiryAnswers, type EnquiryAssignee, type EnquiryCategory, type EnquiryCrop, type EnquiryRow } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -9,6 +9,7 @@ import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { Select } from "../components/ui";
+import { ScreenFilters } from "../components/date-range-filter";
 import { DopList, fmtDop } from "../components/dop-list";
 
 const PAGE_SIZE = 20;
@@ -650,7 +651,9 @@ export default function EnquiriesPage() {
   );
 
   const activeFilters = [dept, district, activeTaluk, crop, assign].filter(Boolean).length;
+  // What the bar's one Clear filter resets on this screen, the search included.
   const clearFilters = () => {
+    setSearch("");
     setDept("");
     setDistrict("");
     setTaluk("");
@@ -677,14 +680,8 @@ export default function EnquiriesPage() {
 
   return (
     <div className="flex min-h-0 flex-col gap-4">
-      <div className="flex shrink-0 flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <MessageSquareText size={20} className="text-brand-600" /> Enquiries
-          </h1>
-          <p className="text-sm text-zinc-500">Farmers who said Yes to a department you handle. Click a farmer to see their enquiry history.</p>
-        </div>
-        {canAssign && (
+      {canAssign && (
+        <div className="flex shrink-0 justify-end">
           <button
             type="button"
             onClick={() => setAssignOpen(true)}
@@ -692,8 +689,8 @@ export default function EnquiriesPage() {
           >
             <UserCog size={15} /> Assign enquiries
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {canAssign && assignOpen && (
         <AssignDialog onClose={() => setAssignOpen(false)} onSaved={() => setReloadKey((k) => k + 1)} />
@@ -703,31 +700,42 @@ export default function EnquiriesPage() {
 
       <DepartmentSummary rows={summaryRows} categories={categories} />
 
-      {/* Search + filters on every dimension. */}
-      <div className="shrink-0 space-y-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700">
-          <Search size={15} className="text-zinc-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, mobile or place"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-zinc-400 hover:text-zinc-600">
-              <X size={15} />
-            </button>
-          )}
+      {/* Search + filters on every dimension, in the bar under the top bar (a portal). */}
+      <ScreenFilters onClear={search || activeFilters > 0 ? clearFilters : undefined}>
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              aria-label="Search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, mobile or place"
+              className="filter-control pl-8 pr-8"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </div>
-        {/* Compact, fixed-width filters that pack onto one line and never
-            stretch to fill the row; two per row on a phone. */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,11rem))]">
+        <div className="filter-field">
+          <span className="filter-label">Department</span>
           <Select
             aria-label="Department"
             value={dept}
             onValueChange={(v) => setDept(v as "" | EnquiryCategory)}
             options={[{ value: "", label: "All departments" }, ...categories.map((c) => ({ value: c, label: LABEL[c] }))]}
           />
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">District</span>
           <Select
             aria-label="District"
             value={district}
@@ -738,6 +746,9 @@ export default function EnquiriesPage() {
             isSearch
             options={[{ value: "", label: "All districts" }, ...districts.map((d) => ({ value: d, label: d }))]}
           />
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Taluk</span>
           <Select
             aria-label="Taluk"
             value={activeTaluk}
@@ -745,6 +756,9 @@ export default function EnquiriesPage() {
             isSearch
             options={[{ value: "", label: "All taluks" }, ...taluks.map((t) => ({ value: t, label: t }))]}
           />
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Crop</span>
           <Select
             aria-label="Crop"
             value={crop}
@@ -752,6 +766,9 @@ export default function EnquiriesPage() {
             isSearch
             options={[{ value: "", label: "All crops" }, ...crops.map((c) => ({ value: c, label: c }))]}
           />
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Status</span>
           <Select
             aria-label="Assignment and land"
             value={assign}
@@ -765,22 +782,13 @@ export default function EnquiriesPage() {
             ]}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-          <span className="font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
-            {filtered.length} {filtered.length === 1 ? "farmer" : "farmers"}
-            {filtered.length !== rows.length && ` of ${rows.length}`}
-          </span>
-          {activeFilters > 0 && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-            >
-              <FilterX size={12} /> Clear {activeFilters} filter{activeFilters === 1 ? "" : "s"}
-            </button>
-          )}
-        </div>
-      </div>
+      </ScreenFilters>
+
+      {/* How many the filters above leave, out of what is loaded. */}
+      <p className="shrink-0 text-xs font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
+        {filtered.length} {filtered.length === 1 ? "farmer" : "farmers"}
+        {filtered.length !== rows.length && ` of ${rows.length}`}
+      </p>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 

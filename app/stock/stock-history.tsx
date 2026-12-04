@@ -5,10 +5,11 @@ import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ClipboardCheck, History, 
 
 import { api, type Product, type StockHistory, type StockHistoryEntry, type StockHistoryKind } from "../lib/api";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
 import { LoadingBlock } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { ExcelExport, type ExportColumn } from "../components/excel-export";
+import { useDateRange } from "../lib/date-range";
 import { inr, qty } from "./stock-ui";
 
 /**
@@ -235,13 +236,24 @@ export function StockHistoryView({
   const [kind, setKind] = useState<StockHistoryKind | "">("");
   const [person, setPerson] = useState(fixedStaff ?? "");
   const [product, setProduct] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // The dates come from the bar under the top bar, shared with every screen.
+  const { from, to } = useDateRange();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<StockHistory | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // A new range from the bar is a filter change like any other: back to page
+  // one, showing the loader. Adjusted while rendering rather than in an effect,
+  // so the fetch never runs for the old page first.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setLoading(true);
+    setPage(1);
+  }
 
   useEffect(() => {
     api
@@ -284,15 +296,14 @@ export function StockHistoryView({
     set(v);
   }, []);
 
-  const filtered = !!(kind || (!fixedStaff && person) || product || from || to);
+  // The bar's Clear filter clears the dates itself, then calls `clear`.
+  const filtered = !!(kind || (!fixedStaff && person) || product);
   const clear = () => {
     setLoading(true);
     setPage(1);
     setKind("");
     if (!fixedStaff) setPerson("");
     setProduct("");
-    setFrom("");
-    setTo("");
   };
 
   // Group the page's entries by day, newest first.
@@ -339,8 +350,10 @@ export function StockHistoryView({
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <div className="card filter-bar p-3">
+      {/* Filters, on the second line of the bar under the top bar beside the
+          dates. The bar takes one screen's filters at a time, so the Stock
+          page shows its own (Overview, Field persons) only on the other tabs. */}
+      <ScreenFilters onClear={filtered ? clear : undefined}>
         <label className="filter-field">
           <span className="filter-label">Type</span>
           <Select value={kind} onChange={(e) => pick(setKind)(e.target.value as StockHistoryKind | "")} aria-label="Type">
@@ -376,21 +389,13 @@ export function StockHistoryView({
             ))}
           </Select>
         </label>
-        <DateRangeFilter
-          onClear={filtered ? clear : undefined}
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setLoading(true);
-            setPage(1);
-            setFrom(f);
-            setTo(t);
-          }}
-        />
-        <div className="filter-actions">
-          <ExcelExport id="stock-history" fileName="stock-history" columns={columns} rows={allRows} />
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            Export
+          </span>
+          <ExcelExport id="stock-history" fileName="stock-history" columns={columns} rows={allRows} compact />
         </div>
-      </div>
+      </ScreenFilters>
 
       {/* What the filtered history adds up to: one tile per kind, click to filter. */}
       {summary.length > 0 && (

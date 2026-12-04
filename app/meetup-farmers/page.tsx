@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Phone, RefreshCw, Search } from "lucide-react";
+import { CalendarClock, Phone, Search } from "lucide-react";
 
 import { api, type TeleCall, type TeleMeetupFarmersPage, type TeleMeetupFarmer } from "../lib/api";
 import { Select } from "../components/ui";
+import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { TeleCallDialog, OutcomePill, fmtWhen } from "../components/tele-call";
@@ -94,6 +95,55 @@ export default function MeetupFarmersPage() {
         </p>
       )}
 
+      {/* Search and meetup: on the second line of the bar under the top bar. */}
+      <ScreenFilters
+        onClear={
+          filtersOn
+            ? () => {
+                setQuery("");
+                setMeetupId("");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by name, phone or place…"
+              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
+            />
+          </div>
+        </div>
+        <div className="filter-field wide">
+          <span className="filter-label">Meetup</span>
+          <Select
+            aria-label="Meetup"
+            value={meetupId}
+            onChange={(e) => {
+              setMeetupId(e.target.value);
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">All meetups</option>
+            {meetups.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m.name}
+                {m.meetupDate ? ` · ${fmtDay(m.meetupDate)}` : ""} ({num(m.farmers)})
+              </option>
+            ))}
+          </Select>
+        </div>
+      </ScreenFilters>
+
       {/* Totals */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="card p-3">
@@ -111,68 +161,6 @@ export default function MeetupFarmersPage() {
       </div>
 
       <div className="card overflow-hidden">
-        {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-        <div className="filter-row">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-          <button
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
-          <div className="relative min-w-[12rem] flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search by name, phone or place…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
-            />
-          </div>
-        </div>
-
-        {/* Filters */}
-        <div className="filter-bar border-b border-zinc-100 px-3 py-3 dark:border-zinc-800">
-          <div className="filter-field wide">
-            <span className="filter-label">Meetup</span>
-            <Select
-              aria-label="Meetup"
-              value={meetupId}
-              onChange={(e) => {
-                setMeetupId(e.target.value);
-                setPage(1);
-              }}
-              className="w-full"
-            >
-              <option value="">All meetups</option>
-              {meetups.map((m) => (
-                <option key={m._id} value={m._id}>
-                  {m.name}
-                  {m.meetupDate ? ` · ${fmtDay(m.meetupDate)}` : ""} ({num(m.farmers)})
-                </option>
-              ))}
-            </Select>
-          </div>
-          {filtersOn && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setMeetupId("");
-                setPage(1);
-              }}
-              className="self-end rounded-lg px-3 py-2 text-sm text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-        </div>
-
         {error && <p className="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
 
         {/* Table */}

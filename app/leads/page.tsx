@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Eye, EyeOff, MapPin, Phone, RefreshCw, Search } from "lucide-react";
+import { Eye, EyeOff, MapPin, Phone, Search } from "lucide-react";
 
 import { api, type Lead, type LeadsPage, type TeleCall } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useDateRange } from "../lib/date-range";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { TeleCallDialog, OutcomePill, fmtWhen } from "../components/tele-call";
@@ -39,10 +40,19 @@ export default function LeadsPage() {
   const [district, setDistrict] = useState("");
   const [taluk, setTaluk] = useState("");
   const [village, setVillage] = useState("");
-  // Date filter (IST days), sent to the server with the rest.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Date filter (IST days) from the bar under the top bar, sent to the server
+  // with the rest.
+  const { from, to } = useDateRange();
   const [reloadKey, setReloadKey] = useState(0);
+
+  // A new range goes back to page one. It is picked in the bar rather than
+  // here, so this notices the change while rendering instead of in a handler.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
   const [calling, setCalling] = useState<string | null>(null);
   const [active, setActive] = useState<TeleCall | null>(null);
   const { admin } = useAuth();
@@ -116,6 +126,88 @@ export default function LeadsPage() {
 
   return (
     <div className="space-y-4">
+      {/* Search and place filters: on the second line of the bar under the top bar. */}
+      <ScreenFilters
+        onClear={
+          filtersOn
+            ? () => {
+                setQuery("");
+                setDistrict("");
+                setTaluk("");
+                setVillage("");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => applyFilter(setQuery)(e.target.value)}
+              placeholder="Search by name, phone or place…"
+              className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
+            />
+          </div>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">District</span>
+          <Select
+            aria-label="District"
+            value={district}
+            onChange={(e) => {
+              setDistrict(e.target.value);
+              setTaluk("");
+              setVillage("");
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">All districts</option>
+            {places.map((p) => (
+              <option key={p.district} value={p.district}>
+                {p.district} ({num(p.n)})
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Taluk</span>
+          <Select
+            aria-label="Taluk"
+            value={taluk}
+            onChange={(e) => {
+              setTaluk(e.target.value);
+              setVillage("");
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">{district ? `All of ${district}` : "All taluks"}</option>
+            {talukOptions.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Village</span>
+          <Select aria-label="Village" value={village} onChange={(e) => applyFilter(setVillage)(e.target.value)} className="w-full">
+            <option value="">{taluk ? `All of ${taluk}` : district ? `All of ${district}` : "All villages"}</option>
+            {/* Keep the picked village listed even before the reload returns. */}
+            {village && !villageOptions.some((v) => v.village === village) && <option value={village}>{village}</option>}
+            {villageOptions.map((v) => (
+              <option key={v.village} value={v.village}>
+                {v.village} ({num(v.n)})
+              </option>
+            ))}
+          </Select>
+        </div>
+      </ScreenFilters>
+
       {/* Totals */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="card p-3">
@@ -133,109 +225,6 @@ export default function LeadsPage() {
       </div>
 
       <div className="card overflow-hidden">
-        {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-        <div className="filter-row">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-          <button
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
-          <div className="relative min-w-[12rem] flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input
-              value={query}
-              onChange={(e) => applyFilter(setQuery)(e.target.value)}
-              placeholder="Search by name, phone or place…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
-            />
-          </div>
-        </div>
-
-        {/* Filters */}
-        <div className="filter-bar border-b border-zinc-100 px-3 py-3 dark:border-zinc-800">
-          <div className="filter-field">
-            <span className="filter-label">District</span>
-            <Select
-              aria-label="District"
-              value={district}
-              onChange={(e) => {
-                setDistrict(e.target.value);
-                setTaluk("");
-                setVillage("");
-                setPage(1);
-              }}
-              className="w-full"
-            >
-              <option value="">All districts</option>
-              {places.map((p) => (
-                <option key={p.district} value={p.district}>
-                  {p.district} ({num(p.n)})
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="filter-field">
-            <span className="filter-label">Taluk</span>
-            <Select
-              aria-label="Taluk"
-              value={taluk}
-              onChange={(e) => {
-                setTaluk(e.target.value);
-                setVillage("");
-                setPage(1);
-              }}
-              className="w-full"
-            >
-              <option value="">{district ? `All of ${district}` : "All taluks"}</option>
-              {talukOptions.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="filter-field">
-            <span className="filter-label">Village</span>
-            <Select aria-label="Village" value={village} onChange={(e) => applyFilter(setVillage)(e.target.value)} className="w-full">
-              <option value="">{taluk ? `All of ${taluk}` : district ? `All of ${district}` : "All villages"}</option>
-              {/* Keep the picked village listed even before the reload returns. */}
-              {village && !villageOptions.some((v) => v.village === village) && <option value={village}>{village}</option>}
-              {villageOptions.map((v) => (
-                <option key={v.village} value={v.village}>
-                  {v.village} ({num(v.n)})
-                </option>
-              ))}
-            </Select>
-          </div>
-          <DateRangeFilter
-            onClear={
-              (filtersOn || from || to)
-                ? () => {
-                    setQuery("");
-                    setDistrict("");
-                    setTaluk("");
-                    setVillage("");
-                    setFrom("");
-                    setTo("");
-                    setPage(1);
-                  }
-                : undefined
-            }
-            label="Created"
-            from={from}
-            to={to}
-            onChange={(f, t) => {
-              setFrom(f);
-              setTo(t);
-              setPage(1);
-            }}
-          />
-        </div>
-        </div>
-
         {error && <p className="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
 
         {/* Table */}

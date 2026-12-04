@@ -872,8 +872,14 @@ export function LiveStaffMapSection({
   onDetails,
   totals,
   totalsLoading,
+  singleDay = true,
 }: {
   date: string;
+  /**
+   * The filter is one day. False for a range (Last 3 days…): the map still
+   * shows today, but the header must not call the range "Today".
+   */
+  singleDay?: boolean;
   onDetails: (sessionId: string) => void;
   /** Period totals for the Distance… tiles in the table popup. */
   totals?: TrackingTotals;
@@ -991,11 +997,12 @@ Their app keeps tracking. You can show them again from "Hidden from tracking" in
   const hidden = data?.hidden ?? [];
   const totalKm = Math.round(sessions.reduce((t, s) => t + (s.distanceKm || 0), 0) * 10) / 10;
   const audioSecs = sessions.reduce((t, s) => t + (s.audio?.seconds || 0), 0);
-  const dayLabel = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "2-digit", month: "short" });
 
   const header = (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="font-semibold">Field staff map · {isToday ? "Today" : dayLabel}</span>
+      {/* "· Today" only when the filter is Today itself - not another day, and
+          not a range that merely ends today (Last 3 days, Last 7 days). */}
+      <span className="font-semibold">Field Staff Map{isToday && singleDay ? " · Today" : ""}</span>
       <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-950/40 dark:text-green-400">{live} live</span>
       <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950/40 dark:text-blue-400">
         {sessions.length - live} ended

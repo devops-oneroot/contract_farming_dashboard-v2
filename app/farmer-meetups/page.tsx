@@ -10,6 +10,7 @@ import { Loader, LoadingOverlay } from "../components/loading";
 import { DateInput, Dropdown } from "../components/ui";
 import { LocationField, PointsOrParagraph } from "./meetup-fields";
 import { TouchPoints } from "../components/touch-points";
+import { ScreenFilters } from "../components/date-range-filter";
 
 /** App roles as the organizer dropdown names them. */
 const ROLE_NAME: Record<string, string> = {
@@ -423,14 +424,8 @@ export default function FarmerMeetupsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <UsersRound size={20} className="text-brand-600" /> Farmer Meetup
-          </h1>
-          <p className="text-sm text-zinc-500">Meetups planned with farmers, newest first.</p>
-        </div>
-        {canAdd && (
+      {canAdd && (
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => {
@@ -441,8 +436,8 @@ export default function FarmerMeetupsPage() {
           >
             <Plus size={15} /> Add meetup
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {adding && (
         <MeetupDialog
@@ -475,15 +470,22 @@ export default function FarmerMeetupsPage() {
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{notice}</p>
       )}
 
-      <div className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700">
-        <Search size={15} className="text-zinc-400" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by meetup name or description"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-        />
-      </div>
+      {/* The search renders in the bar under the top bar (a portal). */}
+      <ScreenFilters onClear={search ? () => setSearch("") : undefined}>
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              aria-label="Search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Meetup name or description"
+              className="filter-control pl-8"
+            />
+          </div>
+        </div>
+      </ScreenFilters>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 

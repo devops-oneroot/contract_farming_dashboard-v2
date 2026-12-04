@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Wheat } from "lucide-react";
 import { Acreage, api } from "../lib/api";
 import { LoadingBlock } from "../components/loading";
 
@@ -25,11 +24,6 @@ export default function LandPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Wheat size={20} className="text-brand-600" />
-        <h2 className="text-lg font-semibold">Land Under Cultivation</h2>
-      </div>
-
       {loading ? (
         <LoadingBlock />
       ) : error ? (

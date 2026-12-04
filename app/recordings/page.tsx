@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AudioLines, RefreshCw } from "lucide-react";
 import { api, type FieldRecording, type Person } from "../lib/api";
+import { useDateRange } from "../lib/date-range";
 import { AudioPlayer } from "../components/audio-player";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
 import { LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { Select } from "../components/ui";
@@ -54,14 +54,22 @@ export default function RecordingsPage() {
 
   const [reason, setReasonState] = useState("");
   const [user, setUserState] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Recorded-on dates, from the filter bar under the top bar.
+  const { from, to } = useDateRange();
   const [page, setPage] = useState(1);
-  const [reloadKey, setReloadKey] = useState(0);
   const [agronomists, setAgronomists] = useState<Person[]>([]);
 
+  // A new range starts at the first page too. It is picked in the bar, not
+  // here, so this catches the change during render instead of in a handler.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
+
   /** Loading until the response for exactly this request is back. */
-  const requestKey = JSON.stringify([reason, user, from, to, page, reloadKey]);
+  const requestKey = JSON.stringify([reason, user, from, to, page]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const loading = loadedKey !== requestKey;
 
@@ -96,7 +104,7 @@ export default function RecordingsPage() {
     return () => {
       alive = false;
     };
-  }, [reason, user, from, to, page, reloadKey, requestKey]);
+  }, [reason, user, from, to, page, requestKey]);
 
   const allCount = reasons.reduce((n, r) => n + (counts[r.key] ?? 0), 0);
   const label = (k: string) => reasons.find((r) => r.key === k)?.label ?? k;
@@ -104,10 +112,6 @@ export default function RecordingsPage() {
 
   return (
     <div className="w-full space-y-4">
-      <h2 className="flex shrink-0 items-center gap-2 text-xl font-semibold">
-        <AudioLines size={20} className="text-brand-600" /> Recordings
-      </h2>
-
       {/* Per reason; a tile filters the table. */}
       <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4">
         {[{ key: "", label: "All recordings", n: allCount }, ...reasons.map((r) => ({ key: r.key, label: r.label, n: counts[r.key] ?? 0 }))].map(
@@ -126,68 +130,46 @@ export default function RecordingsPage() {
         )}
       </div>
 
+      {/* Who and why, on the second line of the bar under the top bar beside
+          the dates; the bar's one Clear filter clears the dates and calls onClear. */}
+      <ScreenFilters
+        onClear={
+          reason || user
+            ? () => {
+                setReasonState("");
+                setUserState("");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field">
+          <span className="filter-label">Recorded by</span>
+          <Select value={user} onChange={(e) => setUser(e.target.value)} aria-label="Recorded by" className="w-full">
+            <option value="">Everyone</option>
+            {agronomists.map((a) => (
+              <option key={a._id} value={a._id}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Reason</span>
+          <Select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" className="w-full">
+            <option value="">All reasons</option>
+            {reasons.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </ScreenFilters>
+
       {error && <p className="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
 
       <div className="card overflow-hidden">
-        {/* One line: Refresh first, then the filters. Wraps only on narrow screens. */}
-        <div className="flex shrink-0 flex-wrap items-end gap-3 border-b border-zinc-100 p-3 text-sm dark:border-zinc-800 [&>.filter-field:not(.wide)]:w-full sm:[&>.filter-field:not(.wide)]:w-40 lg:[&>.filter-field.who]:w-48">
-          <div className="filter-field wide w-auto">
-            <span className="filter-label invisible" aria-hidden="true">
-              Refresh
-            </span>
-            <button
-              onClick={() => setReloadKey((k) => k + 1)}
-              title="Reload the list"
-              className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-zinc-300 px-3 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
-            </button>
-          </div>
-          <div className="filter-field who">
-            <span className="filter-label">Recorded by</span>
-            <Select value={user} onChange={(e) => setUser(e.target.value)} aria-label="Recorded by" className="w-full">
-              <option value="">Everyone</option>
-              {agronomists.map((a) => (
-                <option key={a._id} value={a._id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="filter-field">
-            <span className="filter-label">Reason</span>
-            <Select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" className="w-full">
-              <option value="">All reasons</option>
-              {reasons.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <DateRangeFilter
-            label="Recorded"
-            from={from}
-            to={to}
-            onChange={(f, t) => {
-              setFrom(f);
-              setTo(t);
-              setPage(1);
-            }}
-            onClear={
-              filtered
-                ? () => {
-                    setReasonState("");
-                    setUserState("");
-                    setFrom("");
-                    setTo("");
-                    setPage(1);
-                  }
-                : undefined
-            }
-          />
-        </div>
-
         {/* fill-scroll: the table takes the rest of the screen and scrolls inside. */}
         <div className="relative fill-scroll scroll-thin overflow-y-auto overflow-x-hidden">
           {/* Loading: a spinner centred over the table. */}

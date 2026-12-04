@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Navigation } from "lucide-react";
 import { api, Person, TrackingPause, TrackingSession } from "../lib/api";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
 import { MapPopup } from "../components/route-map";
 import { LiveStaffMapSection } from "../components/live-staff-map";
+import { useDateRange } from "../lib/date-range";
 
 function fmtDateTime(s: string) {
   return new Date(s).toLocaleString(undefined, {
@@ -44,16 +44,25 @@ const localToday = () => {
 };
 
 export default function TrackingPage() {
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   /** Server-computed, so they cover the whole period rather than this page. */
   const [totals, setTotals] = useState({ km: 0, hours: 0, tracked: 0, live: 0, off: 0 });
   const [agents, setAgents] = useState<Person[]>([]);
   const [who, setWho] = useState("");
-  // Opens on today (both ends); Clear shows every day.
-  const [from, setFrom] = useState(localToday);
-  const [to, setTo] = useState(localToday);
+  // From the bar under the top bar, shared with every screen. Opens on today
+  // (both ends) until a range is picked there; Clear shows every day.
+  const { from, to } = useDateRange();
   const [loading, setLoading] = useState(true);
+
+  // A new range from the bar must land on page one of the new results, like a
+  // new agent does. Adjusted while rendering rather than in an effect, so the
+  // fetch never runs for the old page number first.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
   const [error, setError] = useState<string | null>(null);
 
   // The session whose route is open, fetched separately because the list
@@ -77,7 +86,6 @@ export default function TrackingPage() {
       api.listAgronomists({ includeAttendance: true }).catch(() => [] as Person[]),
     ])
       .then(([res, a]) => {
-        setTotal(res.total);
         setTotals(res.totals);
         setAgents(a);
         setError(null);
@@ -86,7 +94,7 @@ export default function TrackingPage() {
       .finally(() => setLoading(false));
   }, [who, from, to, page]);
 
-  /** Changing agent or date must land on page one of the new results. */
+  /** Changing agent must land on page one of the new results (dates: see above). */
   const applyFilter = (set: (v: string) => void) => (value: string) => {
     set(value);
     setPage(1);
@@ -107,14 +115,18 @@ export default function TrackingPage() {
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <div className="page-toolbar mb-0 shrink-0">
-        <div className="flex items-center gap-2">
-          <Navigation size={20} className="text-brand-600" />
-          <h2 className="text-lg font-semibold">Tracking ({total})</h2>
-        </div>
-      </div>
-
-      <div className="card filter-bar shrink-0 p-3">
+      {/* The agent filter sits on the second line of the bar under the top bar;
+          the bar's one Clear filter clears the dates and calls onClear. */}
+      <ScreenFilters
+        onClear={
+          who
+            ? () => {
+                setWho("");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
         <div className="filter-field">
           <span className="filter-label">Agent</span>
           <Select aria-label="Agent" value={who} onChange={(e) => applyFilter(setWho)(e.target.value)} className="w-full">
@@ -126,26 +138,7 @@ export default function TrackingPage() {
             ))}
           </Select>
         </div>
-        <DateRangeFilter
-          onClear={
-            (who || from || to)
-              ? () => {
-                  setWho("");
-                  setFrom("");
-                  setTo("");
-                  setPage(1);
-                }
-              : undefined
-          }
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setFrom(f);
-            setTo(t);
-            setPage(1);
-          }}
-        />
-      </div>
+      </ScreenFilters>
 
       {error && (
         <p className="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-400">{error}</p>
@@ -156,6 +149,7 @@ export default function TrackingPage() {
           period totals (Distance, Time tracked…) live inside the table popup. */}
       <LiveStaffMapSection
         date={from && from === to ? from : localToday()}
+        singleDay={!!from && from === to}
         onDetails={showRoute}
         totals={totals}
         totalsLoading={loading}

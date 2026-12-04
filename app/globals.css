@@ -511,6 +511,49 @@ body {
 }
 
 /*
+ * Line 2 of the filter bar under the top bar (components/top-filter-bar.tsx):
+ * a screen's own filters side by side in ONE row - each its label on top and
+ * control below - wrapping only when they do not fit. Bottom-aligned, so a
+ * button (Excel) lines up with the controls. Hidden while the screen puts
+ * nothing there. Unlayered on purpose, like .filter-row above, so no utility
+ * or shared style can turn the row back into a column.
+ */
+.filter-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: 0.75rem;
+  row-gap: 0.5rem;
+  font-size: 0.875rem;
+}
+/* The whole second line (marker + slot) goes while the screen has nothing for it. */
+.filter-line:has(> .filter-slot:empty) {
+  display: none;
+}
+/*
+ * Each filter is as wide as what it shows - its value, or its placeholder
+ * while empty - not a fixed box, so short ones stay short and more fit on the
+ * line. Capped so a long pick (several agronomists) cannot take the row.
+ */
+.filter-slot > .filter-field,
+.filter-slot > .filter-field.wide,
+.filter-slot > .filter-field.w-fit {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 20rem;
+}
+.filter-slot :is(input:not([type="checkbox"], [type="radio"]), select) {
+  field-sizing: content;
+  min-width: 6.5rem;
+  max-width: 20rem;
+}
+/* Search boxes start a little wider, so their placeholder reads in full. */
+.filter-slot .filter-field.wide input:not([type="checkbox"], [type="radio"]) {
+  min-width: 11rem;
+}
+
+/*
  * In that flex column, a centred page box (mx-auto max-w-7xl) would shrink to
  * its content - narrow while loading, then wide once the table renders. Keep
  * it full width (up to its max-w) at all times. In the components layer, so

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Eye, EyeOff, KeyRound, Pencil, RefreshCw, ShieldCheck, Trash2, UserPlus, Users, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Eye, EyeOff, KeyRound, Pencil, Trash2, UserPlus, Users, X } from "lucide-react";
 import Link from "next/link";
 import { api, type Admin, type AdminRole, type Role, type RolesConfig } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -46,6 +46,7 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load only sets state once the fetch it starts has answered
     load();
   }, [load]);
 
@@ -67,74 +68,43 @@ export default function AccountPage() {
     }
   }
 
-
-  const counts = useMemo(() => {
-    const m = new Map<AdminRole, number>();
-    admins.forEach((a) => m.set(a.role ?? "admin", (m.get(a.role ?? "admin") ?? 0) + 1));
-    return m;
-  }, [admins]);
-
   /** Every role from the Roles page, in its order. */
   const roleList: Role[] = roles?.roles ?? [];
   const roleOf = (key?: string) => roleList.find((r) => r.key === (key ?? "admin"));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h2 className="flex items-center gap-2 text-xl font-semibold">
-          <ShieldCheck size={20} className="text-brand-600" /> Users
-        </h2>
-        <p className="mt-1 text-sm text-zinc-500">
-          Everyone who can sign in to the dashboard, and what their role lets them open. There is no
-          public sign-up — people are added only from this page.
-        </p>
-      </div>
-
-      {/* Role summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {roleList.map((r) => (
-          <div key={r.key} className="card min-w-0 p-3">
-            <span className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium ${roleStyle(r)}`}>
-              {r.label}
-            </span>
-            <div className="mt-2 text-xl font-semibold tabular-nums">{counts.get(r.key) ?? 0}</div>
-            <div className="text-[11px] text-zinc-400">
-              {r.locked ?? r.fixed ? "every module" : `${r.modules.length} module(s)`}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
+      {/* The role cards (people per role, modules) live on Roles & Access now. */}
+      {error &&<p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
       {notice && (
         <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">
           {notice}
         </p>
       )}
 
-      {/* Users */}
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
+      {/* Users: a count, then the way to the roles and to add someone. */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-2 text-sm font-medium">
             <Users size={16} className="text-brand-600" />
             {loading ? <Loader /> : `${admins.length} user${admins.length === 1 ? "" : "s"}`}
           </span>
-          <div className="ml-auto flex gap-2">
-            <button
-              onClick={load}
-              className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              <RefreshCw size={15} /> Refresh
-            </button>
-            <button
-              onClick={() => setDialog("new")}
-              className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              <UserPlus size={15} /> Add user
-            </button>
-          </div>
+          <Link
+            href="/roles"
+            title="Add, rename or delete roles, and set what each can view, add, edit and delete"
+            className="ml-auto flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+          >
+            <KeyRound size={15} /> Roles & Access
+          </Link>
+          <button
+            onClick={() => setDialog("new")}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
+          >
+            <UserPlus size={15} /> Add user
+          </button>
         </div>
-        <div className="scroll-thin overflow-x-auto">
+        {/* Fits the window and scrolls inside, its header pinned. */}
+        <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
@@ -195,7 +165,7 @@ export default function AccountPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
       {dialog && (
         <UserDialog
@@ -210,22 +180,6 @@ export default function AccountPage() {
           }}
         />
       )}
-
-      <Link
-        href="/roles"
-        className="card flex items-center gap-3 p-4 transition hover:ring-1 hover:ring-brand-300"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15">
-          <KeyRound size={17} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Roles & Access</span>
-          <span className="block text-xs text-zinc-500">
-            Add, rename or delete roles, and set what each can view, add, edit and delete in every module.
-          </span>
-        </span>
-        <ChevronRight size={16} className="text-zinc-400" />
-      </Link>
     </div>
   );
 }

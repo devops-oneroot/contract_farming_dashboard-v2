@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bug, Clock, MapPin, ExternalLink, MessageSquare, Mic } from "lucide-react";
+import { Clock, MapPin, ExternalLink, MessageSquare, Mic } from "lucide-react";
 import { api, DiseaseReport } from "../lib/api";
 import { PhotoThumb } from "../components/lightbox";
 import { AudioPlayer } from "../components/audio-player";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
-import { DateRangeFilter, inDateRange } from "../components/date-range-filter";
+import { inDateRange, ScreenFilters } from "../components/date-range-filter";
+import { useDateRange } from "../lib/date-range";
 
 function fmtDateTime(s: string) {
   return new Date(s).toLocaleString(undefined, {
@@ -28,15 +29,16 @@ function waited(from: string, to: string | null) {
 
 export default function DiseaseReportsPage() {
   const [allReports, setReports] = useState<DiseaseReport[]>([]);
-  // Date filter, applied here: the list is loaded whole.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // The shared date range from the bar under the top bar, applied here: the
+  // list is loaded whole.
+  const { from, to } = useDateRange();
   const reports = useMemo(() => allReports.filter((r) => inDateRange(r.createdAt, from, to)), [allReports, from, to]);
   const [filter, setFilter] = useState<"" | "open" | "answered">("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the loading flag for the fetch started here
     setLoading(true);
     api
       .listDiseaseReports(filter || undefined)
@@ -70,51 +72,34 @@ export default function DiseaseReportsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="page-toolbar">
-        <div className="flex min-w-0 items-center gap-2">
-          <Bug size={20} className="shrink-0 text-brand-600" />
-          <h2 className="text-lg font-semibold">Crop Disease Reports ({reports.length})</h2>
+      {/* Waiting / answered, on the second line of the bar under the top bar
+          beside the dates; the bar's one Clear filter calls onClear. */}
+      <ScreenFilters onClear={filter ? () => setFilter("") : undefined}>
+        <div className="filter-field w-fit">
+          <span className="filter-label">Status</span>
+          <div className="flex items-center gap-1.5">
+            {[
+              { key: "" as const, label: "All" },
+              { key: "open" as const, label: "Waiting" },
+              { key: "answered" as const, label: "Answered" },
+            ].map((f) => (
+              <button
+                key={f.label}
+                type="button"
+                aria-pressed={filter === f.key}
+                onClick={() => setFilter(f.key)}
+                className={`h-9 whitespace-nowrap rounded-lg px-3 text-sm font-medium ${
+                  filter === f.key
+                    ? "bg-brand-500 text-white"
+                    : "border border-zinc-300 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { key: "" as const, label: "All" },
-            { key: "open" as const, label: "Waiting" },
-            { key: "answered" as const, label: "Answered" },
-          ].map((f) => (
-            <button
-              key={f.label}
-              onClick={() => setFilter(f.key)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                filter === f.key
-                  ? "bg-brand-500 text-white"
-                  : "border border-zinc-300 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="card filter-bar p-3">
-        <DateRangeFilter
-          onClear={
-            (from || to)
-              ? () => {
-                  setFrom("");
-                  setTo("");
-                }
-              : undefined
-          }
-          label="Reported"
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setFrom(f);
-            setTo(t);
-          }}
-        />
-      </div>
+      </ScreenFilters>
 
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {[

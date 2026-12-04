@@ -2,6 +2,7 @@
 
 import { Check, Download, X } from "lucide-react";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { SheetData } from "write-excel-file/browser";
 
 type Cell = string | number | Date | null | undefined;
@@ -51,6 +52,13 @@ function remembered(id: string): string[] | null {
  * are remembered per download (`id`), so a report pulled every week keeps its
  * shape.
  */
+/**
+ * A download in the filter bar: "⬇ Excel", "⬇ PDF". One look for every file a
+ * screen hands out, sized like the filters beside it.
+ */
+export const DOWNLOAD_BTN =
+  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-brand-950 dark:hover:text-brand-300";
+
 export function ExcelExport<T>({
   id,
   fileName,
@@ -58,6 +66,7 @@ export function ExcelExport<T>({
   rows,
   label = "Download",
   className,
+  compact = false,
 }: {
   id: string;
   fileName: string;
@@ -66,6 +75,8 @@ export function ExcelExport<T>({
   label?: string;
   /** Replaces the button's look, for a page that styles its downloads together. */
   className?: string;
+  /** The filter bar's small "⬇ Excel" button (DOWNLOAD_BTN), not the full one. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -132,15 +143,29 @@ export function ExcelExport<T>({
       <button
         type="button"
         onClick={start}
+        title={compact ? `${label} Excel` : undefined}
         className={
           className ||
-          "inline-flex items-center gap-1.5 rounded-lg border border-brand-600 px-2.5 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950"
+          (compact
+            ? DOWNLOAD_BTN
+            : "inline-flex items-center gap-1.5 rounded-lg border border-brand-600 px-2.5 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950")
         }
       >
-        <ExcelIcon size={16} /> {label}
+        {compact ? (
+          <>
+            <Download size={14} aria-hidden /> Excel
+          </>
+        ) : (
+          <>
+            <ExcelIcon size={16} /> {label}
+          </>
+        )}
       </button>
 
-      {open && (
+      {/* On document.body: the button may sit in the filter bar, whose stacking
+          context would otherwise put the top bar over this dialog. */}
+      {open &&
+        createPortal(
         <div className="modal-backdrop">
           <div className="modal-panel sm:max-w-md">
             <div className="flex items-start gap-3 border-b border-zinc-100 px-4 py-4 sm:px-5 dark:border-zinc-900">
@@ -201,8 +226,9 @@ export function ExcelExport<T>({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

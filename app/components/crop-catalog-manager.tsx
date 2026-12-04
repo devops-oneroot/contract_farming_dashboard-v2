@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Pencil, Trash2, X, Leaf, ClipboardList, Search, CalendarCheck, CalendarClock } from "lucide-react";
 import { api, CatalogCrop, Practice } from "../lib/api";
 import { LoadingBlock } from "./loading";
+import { ScreenFilters } from "./date-range-filter";
 import { usePerm } from "../lib/use-perm";
 
 type FormState = {
@@ -139,29 +140,67 @@ export function CropCatalogManager() {
   );
   const withPop = crops.filter(scheduled).length;
   const varietyCount = crops.reduce((n, c) => n + c.varieties.length, 0);
+  const loaded = !loading && crops.length > 0;
 
   return (
     <section>
-      <div className="page-toolbar">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <Leaf size={18} className="text-brand-600" /> Crop Catalog
-            <span className="font-normal text-zinc-400">({crops.length})</span>
-          </h2>
-          <p className="text-sm text-zinc-500">
-            Crops farmers can pick in the app. Open a crop to edit its Package of Practices.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-64">
+      {/* The search and the schedule chips (which filter the cards, counts
+          at a glance) render in the bar under the top bar (a portal). */}
+      <ScreenFilters
+        onClear={
+          query || show !== "all"
+            ? () => {
+                setQuery("");
+                setShow("all");
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
             <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
+              aria-label="Search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search crop or variety…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-8 pr-3 text-sm dark:border-zinc-700"
+              placeholder="Crop or variety…"
+              className="filter-control pl-8"
             />
           </div>
+        </div>
+        {loaded && (
+          <div className="filter-field w-fit">
+            <span className="filter-label">Schedule</span>
+            <div className="flex min-h-9 flex-wrap items-center gap-2 text-xs">
+              {(
+                [
+                  ["all", `All · ${crops.length}`],
+                  ["scheduled", `With schedule · ${withPop}`],
+                  ["missing", `No schedule · ${crops.length - withPop}`],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  onClick={() => setShow(v)}
+                  aria-pressed={show === v}
+                  className={`whitespace-nowrap rounded-full px-3 py-1.5 font-medium transition ${
+                    show === v
+                      ? "bg-brand-500 text-white shadow-sm"
+                      : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </ScreenFilters>
+
+      {(loaded || perm.add) && (
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+          {loaded && <span className="text-xs text-zinc-500">{varietyCount} varieties in all</span>}
           {perm.add && (
             <button
               onClick={openNew}
@@ -170,32 +209,6 @@ export function CropCatalogManager() {
               <Plus size={16} /> Add Crop
             </button>
           )}
-        </div>
-      </div>
-
-      {/* At a glance; the schedule chips filter the cards. */}
-      {!loading && crops.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-          {(
-            [
-              ["all", `All · ${crops.length}`],
-              ["scheduled", `With schedule · ${withPop}`],
-              ["missing", `No schedule · ${crops.length - withPop}`],
-            ] as const
-          ).map(([v, label]) => (
-            <button
-              key={v}
-              onClick={() => setShow(v)}
-              className={`rounded-full px-3 py-1.5 font-medium transition ${
-                show === v
-                  ? "bg-brand-500 text-white shadow-sm"
-                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="ml-auto text-zinc-500">{varietyCount} varieties in all</span>
         </div>
       )}
 

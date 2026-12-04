@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { api, Fpo, Person } from "../lib/api";
 import { PhotoThumb } from "../components/lightbox";
 import { Select } from "../components/ui";
-import { DateRangeFilter } from "../components/date-range-filter";
+import { ScreenFilters } from "../components/date-range-filter";
+import { useDateRange } from "../lib/date-range";
 import { LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 
@@ -51,10 +52,17 @@ export default function FposPage() {
   const [district, setDistrict] = useState("");
   const [taluk, setTaluk] = useState("");
   const [onboardedBy, setOnboardedBy] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Onboarded between: the shared range from the bar under the top bar.
+  const { from, to } = useDateRange();
 
-  const [reloadKey, setReloadKey] = useState(0);
+  // A new date range starts again from page 1. Adjusted while rendering (not
+  // in an effect), since the range is changed in the bar, not here.
+  const rangeKey = `${from}|${to}`;
+  const [seenRange, setSeenRange] = useState(rangeKey);
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey);
+    setPage(1);
+  }
 
   /**
    * Debounced because searching and filtering happen on the server: without it
@@ -86,7 +94,7 @@ export default function FposPage() {
         .finally(() => setLoading(false));
     }, 300);
     return () => clearTimeout(t);
-  }, [query, role, crop, district, taluk, onboardedBy, from, to, page, reloadKey]);
+  }, [query, role, crop, district, taluk, onboardedBy, from, to, page]);
 
 
   // The API returns the onboarding agent as an id only, so names are resolved here.
@@ -109,7 +117,7 @@ export default function FposPage() {
   const [allFpos, setAllFpos] = useState<Fpo[]>([]);
   useEffect(() => {
     api.listFpos().then(setAllFpos).catch(() => {});
-  }, [reloadKey]);
+  }, []);
 
   const cropOptions = useMemo(
     () => [...new Set(allFpos.flatMap((f) => f.crops))].sort(),
@@ -156,36 +164,46 @@ export default function FposPage() {
   const current = Math.min(page, pageCount);
   const rows = fpos;
 
-  const filtersOn = !!(query || role || crop || district || taluk || onboardedBy || from || to);
+  // The screen's own filters, which the bar's Clear filter resets here (the
+  // dates it clears itself); with the dates, whether the list is filtered at all.
+  const ownFiltersOn = !!(query || role || crop || district || taluk || onboardedBy);
+  const filtersOn = ownFiltersOn || !!(from || to);
 
   return (
     <div className="card overflow-hidden">
-      {/* Search and filters on one line (.filter-row): they wrap only when they do not fit. */}
-      <div className="filter-row">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
-        <button
-          onClick={() => setReloadKey((k) => k + 1)}
-          className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-        >
-          <RefreshCw size={15} /> Refresh
-        </button>
-        <div className="relative min-w-[12rem] flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search by name or mobile number…"
-            className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-9 pr-3 text-sm dark:border-zinc-700"
-          />
+      {/* Search and filters render in the bar under the top bar (a portal). */}
+      <ScreenFilters
+        onClear={
+          ownFiltersOn
+            ? () => {
+                setQuery("");
+                setRole("");
+                setCrop("");
+                setDistrict("");
+                setTaluk("");
+                setOnboardedBy("");
+                setPage(1);
+              }
+            : undefined
+        }
+      >
+        <div className="filter-field wide">
+          <span className="filter-label">Search</span>
+          <div className="relative">
+            <Search size={16} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              aria-label="Search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Name or mobile number…"
+              className="filter-control pl-8"
+            />
+          </div>
         </div>
-      </div>
 
-      {/* Filters */}
-      <div className="filter-bar border-b border-zinc-100 px-3 py-3 dark:border-zinc-800">
         <div className="filter-field">
           <span className="filter-label">District</span>
           <Select
@@ -284,34 +302,7 @@ export default function FposPage() {
             ))}
           </Select>
         </div>
-
-        <DateRangeFilter
-          onClear={
-            filtersOn
-              ? () => {
-                  setQuery("");
-                  setRole("");
-                  setCrop("");
-                  setDistrict("");
-                  setTaluk("");
-                  setOnboardedBy("");
-                  setFrom("");
-                  setTo("");
-                  setPage(1);
-                }
-              : undefined
-          }
-          label="Onboarded"
-          from={from}
-          to={to}
-          onChange={(f, t) => {
-            setFrom(f);
-            setTo(t);
-            setPage(1);
-          }}
-        />
-      </div>
-      </div>
+      </ScreenFilters>
 
       {/* Table */}
       {/* Fixed height with the header pinned: twenty rows plus filters and a
@@ -319,7 +310,7 @@ export default function FposPage() {
           scrolling the page to reach it loses the column names on the way.
           Capped against the viewport rather than a pixel count, so a laptop
           and a large monitor both fill what they have. The 19rem reserved is
-          the chrome above and below — header, toolbar, filters and pager — and
+          the chrome above and below — header, filter bar and pager — and
           little enough beyond that to keep the pager on screen. */}
       <div className="relative fill-scroll scroll-thin overflow-auto">
         {/* Loading: a spinner centred over the table. */}

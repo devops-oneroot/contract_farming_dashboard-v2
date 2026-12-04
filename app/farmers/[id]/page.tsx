@@ -207,6 +207,11 @@ export default function FarmerDetailPage() {
   // Saves identity changes and, if a crop was picked, adds it in the same step.
   async function submitEdit(e: React.FormEvent) {
     e.preventDefault();
+    // A new crop needs its planting date - the server refuses one without.
+    if (cropForm.name && !cropForm.dop) {
+      setFormError(`Please enter the date of planting (D.O.P) for ${cropForm.name}.`);
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -946,10 +951,12 @@ export default function FarmerDetailPage() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-sm text-zinc-500">
-                          Date of planting <span className="text-zinc-400">— optional</span>
+                          Date of planting (D.O.P) <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="date"
+                          required
+                          max={new Date().toISOString().slice(0, 10)}
                           value={cropForm.dop}
                           onChange={(e) => setCropForm((f) => ({ ...f, dop: e.target.value }))}
                           className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"

@@ -372,6 +372,11 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
 
   const submitAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    // A crop needs its planting date - the server refuses one without.
+    if (form.crop && !form.dop) {
+      setFormError(`Please enter the date of planting (D.O.P) for ${form.crop}.`);
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -1147,23 +1152,26 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                       )}
                     </Field>
 
-                    {/* Only a contract crop has a schedule to count, so a
-                        regular one is not asked for a planting date — the
-                        server discards it for regular crops anyway, and the app
-                        hides it for the same reason. */}
-                    {form.farmingType === "contract" ? (
-                      <Field
-                        label="Date of planting (D.O.P)"
-                        hint="The Package of Practices schedule is counted from this date."
-                      >
-                        <input
-                          type="date"
-                          value={form.dop}
-                          onChange={(e) => setForm((f) => ({ ...f, dop: e.target.value }))}
-                          className={FIELD}
-                        />
-                      </Field>
-                    ) : null}
+                    {/* Mandatory for both farming types, as in the app and on
+                        the server: a contract crop's schedule counts from it,
+                        and a regular crop's planting date is tracked too. */}
+                    <Field
+                      label="Date of planting (D.O.P) *"
+                      hint={
+                        form.farmingType === "contract"
+                          ? "Required. The Package of Practices schedule is counted from this date."
+                          : "Required. When the crop was actually sown."
+                      }
+                    >
+                      <input
+                        type="date"
+                        required
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={form.dop}
+                        onChange={(e) => setForm((f) => ({ ...f, dop: e.target.value }))}
+                        className={FIELD}
+                      />
+                    </Field>
                   </>
                 ) : null}
               </div>

@@ -628,6 +628,9 @@ export type DayReport = {
     foodExpense?: number;
     /** ₹ in hand at the end of the day; null before it was asked. */
     cashInHand?: number | null;
+    /** Stock held at the end of the day (products and quantities) and its photos; empty before it was asked. */
+    stockInHand?: string;
+    stockPhotos?: string[];
     meterStart?: number;
     meterEnd?: number;
     totalKm?: number;
@@ -669,6 +672,9 @@ export type DailyReport = {
   foodExpense?: number;
   /** ₹ in hand at the end of the day (required in the app); null on older reports. */
   cashInHand?: number | null;
+  /** Stock held at the end of the day (required in the app) and its photos; empty on older reports. */
+  stockInHand?: string;
+  stockPhotos?: string[];
   meterStart?: number;
   meterEnd?: number;
   totalKm?: number;

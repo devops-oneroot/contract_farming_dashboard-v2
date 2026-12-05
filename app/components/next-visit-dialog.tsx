@@ -5,6 +5,9 @@ import { CalendarClock, X } from "lucide-react";
 
 import { api, Visit } from "../lib/api";
 import { Spinner } from "./loading";
+import { asNote, LIMITS, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
 
 const asInputDate = (iso?: string | null) => {
   if (!iso) return "";
@@ -57,6 +60,7 @@ export function NextVisitDialog({
   const [reason, setReason] = useState(visit.farmer?.skipReason ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear: clearError } = useFieldErrors<"date" | "reason">();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -68,6 +72,14 @@ export function NextVisitDialog({
 
   const save = async (clear = false) => {
     if (!farmerId) return;
+    if (!clear) {
+      const ok = check(
+        mode === "skip"
+          ? { reason: textError(reason, { label: "the reason", min: 3 }) }
+          : { date: !date ? "Pick the day to visit by." : min && date < min ? "The day cannot be in the past." : null }
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -177,9 +189,14 @@ export function NextVisitDialog({
               type="date"
               value={date}
               min={min}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+              onChange={(e) => {
+                setDate(e.target.value);
+                clearError("date");
+              }}
+              aria-invalid={!!errors.date}
+              className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + (errors.date ? " border-red-500!" : "")}
             />
+            <FieldError message={errors.date} />
             <p className="mt-1 text-xs text-zinc-500">
               Appears on the agent&apos;s <strong>To visit</strong> list in the app, with the rest of
               the work assigned from here.
@@ -192,10 +209,16 @@ export function NextVisitDialog({
             </label>
             <input
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                setReason(asNote(e.target.value, LIMITS.reason));
+                clearError("reason");
+              }}
+              maxLength={LIMITS.reason}
               placeholder="e.g. farmer asked not to be visited"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+              aria-invalid={!!errors.reason}
+              className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + (errors.reason ? " border-red-500!" : "")}
             />
+            <FieldError message={errors.reason} />
             {/* Asked for, not optional: a farmer disappearing off the day with
                 no explanation is the thing this is meant to replace. */}
             <p className="mt-1 text-xs text-zinc-500">
@@ -231,7 +254,7 @@ export function NextVisitDialog({
             <button
               type="button"
               onClick={() => save()}
-              disabled={saving || !farmerId || (mode === "visit" ? !date : !reason.trim())}
+              disabled={saving || !farmerId}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2 sm:flex-none text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
             >
               {saving ? <Spinner size={14} className="" /> : null}

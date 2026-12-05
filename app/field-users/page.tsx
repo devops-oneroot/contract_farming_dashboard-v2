@@ -16,6 +16,22 @@ import { LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
+import { FieldError } from "../components/field-error";
+import { useFieldErrors } from "../lib/use-field-errors";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
+import {
+  asMobile,
+  asName,
+  asShortText,
+  LIMITS,
+  MOBILE_DIGITS,
+  mobileError,
+  mobileHint,
+  nameError,
+  textError,
+} from "../lib/validation";
 
 const PAGE_SIZE = 20;
 const MIN_PASSWORD = 6;
@@ -228,6 +244,7 @@ export default function FieldUsersPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={LIMITS.shortText}
               placeholder="Name or mobile"
               aria-label="Search users"
               className="filter-control pl-8"
@@ -406,6 +423,9 @@ function FieldUserDialog({
 }) {
   const [name, setName] = useState(editing?.name ?? "");
   const [mobile, setMobile] = useState(editing?.mobile ?? "");
+  const [mobileBlurred, setMobileBlurred] = useState(false);
+  // A number saved before the 10-digit rule is accepted until it is changed.
+  const mobileUnchanged = !!editing && mobile.trim() === (editing.mobile ?? "");
   const [role, setRole] = useState<FieldUserRole>(editing?.role ?? "agronomist");
   const [agronomistId, setAgronomistId] = useState(editing?.agronomist?._id ?? "");
   const [regionId, setRegionId] = useState(editing?.region?._id ?? "");
@@ -417,6 +437,9 @@ function FieldUserDialog({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear, set } = useFieldErrors<
+    "name" | "mobile" | "village" | "taluk" | "district" | "state" | "password"
+  >();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -432,11 +455,20 @@ function FieldUserDialog({
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!name.trim()) return setError("Name is required");
-    if (!/^\d{10}$/.test(mobile.trim())) return setError("Enter a 10-digit mobile number");
-    if (password && password.length < MIN_PASSWORD) {
-      return setError(`Password must be at least ${MIN_PASSWORD} characters, or leave it blank`);
-    }
+    const ok = check({
+      name: nameError(name),
+      mobile: mobileUnchanged ? null : mobileError(mobile),
+      village: textError(village, { required: false, label: "the village" }),
+      taluk: textError(taluk, { required: false, label: "the taluk" }),
+      district: textError(district, { required: false, label: "the district" }),
+      state: textError(stateName, { required: false, label: "the state" }),
+      password: /\s/.test(password)
+        ? "Password cannot contain spaces"
+        : password && password.length < MIN_PASSWORD
+          ? `Password must be at least ${MIN_PASSWORD} characters, or leave it blank`
+          : null,
+    });
+    if (!ok) return;
 
     const prev = editing?.farmAddress ?? {};
     const addressChanged =
@@ -471,7 +503,11 @@ function FieldUserDialog({
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      const msg = err instanceof Error ? err.message : "Could not save";
+      // A reply about one field goes under that field.
+      if (/mobile|number|registered/i.test(msg)) set("mobile", msg);
+      else if (/password/i.test(msg)) set("password", msg);
+      else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -502,17 +538,36 @@ function FieldUserDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm">
               <span className="mb-1 block text-zinc-500">Name</span>
-              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" className={field} />
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => {
+                  setName(asName(e.target.value));
+                  clear("name");
+                }}
+                maxLength={LIMITS.name}
+                placeholder="Full name"
+                aria-invalid={!!errors.name}
+                className={field + red(errors.name)}
+              />
+              <FieldError message={errors.name} />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block text-zinc-500">Mobile number</span>
               <input
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                onChange={(e) => {
+                  setMobile(asMobile(e.target.value));
+                  clear("mobile");
+                }}
+                onBlur={() => setMobileBlurred(true)}
+                maxLength={MOBILE_DIGITS}
                 inputMode="numeric"
                 placeholder="10 digits"
-                className={field}
+                aria-invalid={!!errors.mobile}
+                className={field + red(errors.mobile || (!mobileUnchanged && mobileHint(mobile, mobileBlurred)))}
               />
+              <FieldError message={errors.mobile ?? (mobileUnchanged ? null : mobileHint(mobile, mobileBlurred))} />
             </label>
           </div>
 
@@ -560,10 +615,30 @@ function FieldUserDialog({
           <fieldset className="space-y-2">
             <legend className="mb-1 text-sm text-zinc-500">{isFarmer ? "Farm address" : "Address"} (optional)</legend>
             <div className="grid gap-2 sm:grid-cols-2">
-              <input value={village} onChange={(e) => setVillage(e.target.value)} placeholder="Village" aria-label="Village" className={field} />
-              <input value={taluk} onChange={(e) => setTaluk(e.target.value)} placeholder="Taluk" aria-label="Taluk" className={field} />
-              <input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="District" aria-label="District" className={field} />
-              <input value={stateName} onChange={(e) => setStateName(e.target.value)} placeholder="State" aria-label="State" className={field} />
+              {(
+                [
+                  ["village", "Village", village, setVillage],
+                  ["taluk", "Taluk", taluk, setTaluk],
+                  ["district", "District", district, setDistrict],
+                  ["state", "State", stateName, setStateName],
+                ] as const
+              ).map(([key, label, value, setValue]) => (
+                <div key={key}>
+                  <input
+                    value={value}
+                    onChange={(e) => {
+                      setValue(asShortText(e.target.value));
+                      clear(key);
+                    }}
+                    maxLength={LIMITS.shortText}
+                    placeholder={label}
+                    aria-label={label}
+                    aria-invalid={!!errors[key]}
+                    className={field + red(errors[key])}
+                  />
+                  <FieldError message={errors[key]} />
+                </div>
+              ))}
             </div>
           </fieldset>
 
@@ -575,10 +650,15 @@ function FieldUserDialog({
               <input
                 type={showPassword ? "text" : "password"}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value.replace(/\s/g, ""));
+                  clear("password");
+                }}
+                maxLength={LIMITS.passwordMax}
                 placeholder={editing ? `At least ${MIN_PASSWORD} characters` : `Blank = Oneroot@${mobile || "<mobile>"}`}
                 autoComplete="new-password"
-                className={`${field} pr-10`}
+                aria-invalid={!!errors.password}
+                className={`${field} pr-10${red(errors.password)}`}
               />
               <button
                 type="button"
@@ -589,6 +669,7 @@ function FieldUserDialog({
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            <FieldError message={errors.password} />
           </label>
 
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}

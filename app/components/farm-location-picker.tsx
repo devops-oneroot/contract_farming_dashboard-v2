@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { MapPin, Search } from "lucide-react";
 import { api, PlaceHit } from "../lib/api";
 import { Select } from "./ui";
+import { asShortText, LIMITS } from "../lib/validation";
 
 export type FarmLocation = { state: string; district: string; taluk: string; village: string };
 
@@ -148,6 +149,7 @@ export function FarmLocationPicker({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            maxLength={LIMITS.shortText}
             placeholder="Or search a village by name…"
             className="w-full min-w-0 bg-transparent py-2 text-sm outline-none"
           />
@@ -208,7 +210,8 @@ export function FarmLocationPicker({
             <div className="flex items-center gap-2">
               <input
                 value={value.village}
-                onChange={(e) => set("village", e.target.value)}
+                onChange={(e) => set("village", asShortText(e.target.value))}
+                maxLength={LIMITS.shortText}
                 autoFocus
                 placeholder="New village name"
                 className={`${FIELD} min-w-0`}

@@ -6,6 +6,12 @@ import { AlertTriangle, Check, CheckCircle2, Clock, Plus, Save, Send, Trash2, XC
 
 import { api, type WhatsappReportInfo, type WhatsappReportSettings } from "../../lib/api";
 import { LoadingBlock } from "../../components/loading";
+import { asMobile, asName, LIMITS, MOBILE_DIGITS, mobileError, nameError } from "../../lib/validation";
+import { useFieldErrors } from "../../lib/use-field-errors";
+import { FieldError } from "../../components/field-error";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 const field =
   "w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700";
@@ -37,6 +43,8 @@ export default function WhatsappReportPage() {
   const [testTo, setTestTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Keyed "name-3" / "mobile-3" by the row's place in the list, plus "test".
+  const { errors, check, clear, setErrors } = useFieldErrors<string>();
 
   const load = useCallback(async () => {
     try {
@@ -72,11 +80,20 @@ export default function WhatsappReportPage() {
     setDraft((d) => d && { ...d, recipients: d.recipients.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
 
   const save = async () => {
-    setSaving(true);
     setError(null);
     setNotice(null);
+    const recipients = draft.recipients.filter((r) => r.mobile.trim() || r.name.trim());
+    // Checked on the rows as shown, so each message lands under its own row.
+    // Blank rows are dropped on save rather than complained about.
+    const checks: Record<string, string | null> = {};
+    draft.recipients.forEach((r, i) => {
+      if (!r.mobile.trim() && !r.name.trim()) return;
+      checks[`mobile-${i}`] = mobileError(r.mobile);
+      checks[`name-${i}`] = nameError(r.name, { required: false });
+    });
+    if (!check(checks)) return;
+    setSaving(true);
     try {
-      const recipients = draft.recipients.filter((r) => r.mobile.trim() || r.name.trim());
       await api.saveWhatsappReport({ ...draft, recipients });
       await load();
       setNotice(
@@ -92,9 +109,10 @@ export default function WhatsappReportPage() {
   };
 
   const test = async () => {
-    setTesting(true);
     setError(null);
     setNotice(null);
+    if (!check({ test: mobileError(testTo, { required: false, label: "test mobile number" }) })) return;
+    setTesting(true);
     try {
       const r = await api.testWhatsappReport(testTo.trim() ? { mobile: testTo.trim() } : {});
       const sent = r.results.filter((x) => x.status === "sent").length;
@@ -210,20 +228,45 @@ export default function WhatsappReportPage() {
           </div>
           <div className="space-y-2">
             {draft.recipients.map((r, i) => (
-              <div key={i} className="flex gap-2">
-                <input value={r.name} onChange={(e) => setRecipient(i, { name: e.target.value })} placeholder="Name (shown in the message)" className={field} />
-                <input
-                  value={r.mobile}
-                  onChange={(e) => setRecipient(i, { mobile: e.target.value.replace(/[^\d+ ]/g, "").slice(0, 15) })}
-                  inputMode="tel"
-                  placeholder="10-digit mobile"
-                  className={`${field} max-w-44`}
-                />
+              <div key={i} className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <input
+                    value={r.name}
+                    onChange={(e) => {
+                      setRecipient(i, { name: asName(e.target.value) });
+                      clear(`name-${i}`);
+                    }}
+                    maxLength={LIMITS.name}
+                    placeholder="Name (shown in the message)"
+                    aria-invalid={!!errors[`name-${i}`]}
+                    className={field + red(errors[`name-${i}`])}
+                  />
+                  <FieldError message={errors[`name-${i}`]} />
+                </div>
+                <div className="min-w-0 max-w-44 flex-1">
+                  <input
+                    value={r.mobile}
+                    onChange={(e) => {
+                      setRecipient(i, { mobile: asMobile(e.target.value) });
+                      clear(`mobile-${i}`);
+                    }}
+                    maxLength={MOBILE_DIGITS}
+                    inputMode="numeric"
+                    placeholder="10-digit mobile"
+                    aria-invalid={!!errors[`mobile-${i}`]}
+                    className={field + red(errors[`mobile-${i}`])}
+                  />
+                  <FieldError message={errors[`mobile-${i}`]} />
+                </div>
                 <button
                   type="button"
-                  onClick={() => setDraft({ ...draft, recipients: draft.recipients.filter((_, j) => j !== i) })}
+                  onClick={() => {
+                    setDraft({ ...draft, recipients: draft.recipients.filter((_, j) => j !== i) });
+                    // Rows below move up a place, so their messages would land on the wrong row.
+                    setErrors({});
+                  }}
                   aria-label="Remove number"
-                  className="shrink-0 rounded-lg px-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                  className="h-[38px] shrink-0 rounded-lg px-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -244,11 +287,17 @@ export default function WhatsappReportPage() {
           <span className="mb-1 block text-zinc-500">Send a test now - today&apos;s report so far</span>
           <input
             value={testTo}
-            onChange={(e) => setTestTo(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 15))}
-            inputMode="tel"
+            onChange={(e) => {
+              setTestTo(asMobile(e.target.value));
+              clear("test");
+            }}
+            maxLength={MOBILE_DIGITS}
+            inputMode="numeric"
             placeholder="Mobile to test with (blank = every saved number)"
-            className={field}
+            aria-invalid={!!errors.test}
+            className={field + red(errors.test)}
           />
+          <FieldError message={errors.test} />
         </label>
         <button
           onClick={test}

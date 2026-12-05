@@ -198,6 +198,7 @@ export default function FposPage() {
                 setQuery(e.target.value);
                 setPage(1);
               }}
+              maxLength={100}
               placeholder="Name or mobile number…"
               className="filter-control pl-8"
             />

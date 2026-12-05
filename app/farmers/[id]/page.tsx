@@ -19,6 +19,12 @@ import { PhotoThumb } from "../../components/lightbox";
 import { LoadingBlock } from "../../components/loading";
 import { Select } from "../../components/ui";
 import { usePerm } from "../../lib/use-perm";
+import { asDecimal, asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError, numberError } from "../../lib/validation";
+import { FieldError } from "../../components/field-error";
+import { useFieldErrors } from "../../lib/use-field-errors";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -137,6 +143,7 @@ export default function FarmerDetailPage() {
   // Edit farmer identity (admin only).
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", mobile: "" });
+  const [mobileBlurred, setMobileBlurred] = useState(false);
 
   // Crops are added from the same Edit modal. A farmer can have several.
   const [catalog, setCatalog] = useState<CatalogCrop[]>([]);
@@ -144,6 +151,7 @@ export default function FarmerDetailPage() {
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const { errors, check, clear, set, setErrors } = useFieldErrors<"name" | "mobile" | "dop" | "area">();
 
   useEffect(() => {
     (async () => {
@@ -201,17 +209,23 @@ export default function FarmerDetailPage() {
     setCropForm({ name: "", variety: "", dop: "", area: "" });
     setCropDops(Object.fromEntries(crops.map((c) => [c._id, toInputDate(c.dop)])));
     setFormError(null);
+    setErrors({});
     setEditing(true);
   }
 
   // Saves identity changes and, if a crop was picked, adds it in the same step.
   async function submitEdit(e: React.FormEvent) {
     e.preventDefault();
-    // A new crop needs its planting date - the server refuses one without.
-    if (cropForm.name && !cropForm.dop) {
-      setFormError(`Please enter the date of planting (D.O.P) for ${cropForm.name}.`);
-      return;
-    }
+    // Name and number are checked only when changed: a record saved before
+    // these rules is left alone until someone edits it.
+    const ok = check({
+      name: farmer && editForm.name.trim() !== farmer.name ? nameError(editForm.name, { label: "farmer's name" }) : null,
+      mobile: farmer && editForm.mobile.trim() !== farmer.mobile ? mobileError(editForm.mobile) : null,
+      area: cropForm.name ? numberError(cropForm.area, { required: false, label: "area (acres)", max: 10000 }) : null,
+      // A new crop needs its planting date - the server refuses one without.
+      dop: cropForm.name && !cropForm.dop && `Please enter the date of planting (D.O.P) for ${cropForm.name}.`,
+    });
+    if (!ok) return;
     setSaving(true);
     setFormError(null);
     try {
@@ -250,7 +264,10 @@ export default function FarmerDetailPage() {
 
       setEditing(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not save");
+      const msg = err instanceof Error ? err.message : "Could not save";
+      // "That number is already registered" belongs under the number.
+      if (/mobile|number|registered/i.test(msg)) set("mobile", msg);
+      else setFormError(msg);
     } finally {
       setSaving(false);
     }
@@ -845,21 +862,37 @@ export default function FarmerDetailPage() {
             {perm.edit && (
               <>
                 <label className="mb-1 block text-sm text-zinc-500">Name</label>
-                <input
-                  value={editForm.name}
-                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                  required
-                  autoFocus
-                  className="mb-3 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
-                />
+                <div className="mb-3">
+                  <input
+                    value={editForm.name}
+                    onChange={(e) => {
+                      setEditForm((f) => ({ ...f, name: asName(e.target.value) }));
+                      clear("name");
+                    }}
+                    maxLength={LIMITS.name}
+                    autoFocus
+                    aria-invalid={!!errors.name}
+                    className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.name)}
+                  />
+                  <FieldError message={errors.name} />
+                </div>
     
                 <label className="mb-1 block text-sm text-zinc-500">Mobile number</label>
                 <input
                   value={editForm.mobile}
-                  onChange={(e) => setEditForm((f) => ({ ...f, mobile: e.target.value }))}
-                  required
+                  onChange={(e) => {
+                    setEditForm((f) => ({ ...f, mobile: asMobile(e.target.value) }));
+                    clear("mobile");
+                  }}
+                  onBlur={() => setMobileBlurred(true)}
                   inputMode="numeric"
-                  className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                  maxLength={MOBILE_DIGITS}
+                  placeholder="10-digit mobile number"
+                  aria-invalid={!!errors.mobile}
+                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.mobile || (editForm.mobile !== farmer?.mobile && mobileHint(editForm.mobile, mobileBlurred)))}
+                />
+                <FieldError
+                  message={errors.mobile ?? (editForm.mobile === farmer?.mobile ? null : mobileHint(editForm.mobile, mobileBlurred))}
                 />
                 <p className="mt-1 text-xs text-amber-600">
                   The mobile number is how this farmer signs into the app — changing it changes their
@@ -942,7 +975,8 @@ export default function FarmerDetailPage() {
                     ) : (
                       <input
                         value={cropForm.variety}
-                        onChange={(e) => setCropForm((f) => ({ ...f, variety: e.target.value }))}
+                        onChange={(e) => setCropForm((f) => ({ ...f, variety: asShortText(e.target.value) }))}
+                        maxLength={LIMITS.shortText}
                         placeholder="Variety name"
                         className="mb-3 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
                       />
@@ -955,24 +989,31 @@ export default function FarmerDetailPage() {
                         </label>
                         <input
                           type="date"
-                          required
                           max={new Date().toISOString().slice(0, 10)}
                           value={cropForm.dop}
-                          onChange={(e) => setCropForm((f) => ({ ...f, dop: e.target.value }))}
-                          className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                          onChange={(e) => {
+                            setCropForm((f) => ({ ...f, dop: e.target.value }));
+                            clear("dop");
+                          }}
+                          aria-invalid={!!errors.dop}
+                          className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.dop)}
                         />
+                        <FieldError message={errors.dop} />
                       </div>
                       <div>
                         <label className="mb-1 block text-sm text-zinc-500">Area (acres)</label>
                         <input
-                          type="number"
-                          min={0}
-                          step="0.1"
+                          inputMode="decimal"
                           placeholder="e.g. 2.5"
                           value={cropForm.area}
-                          onChange={(e) => setCropForm((f) => ({ ...f, area: e.target.value }))}
-                          className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                          onChange={(e) => {
+                            setCropForm((f) => ({ ...f, area: asDecimal(e.target.value, { int: 5, dp: 2 }) }));
+                            clear("area");
+                          }}
+                          aria-invalid={!!errors.area}
+                          className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.area)}
                         />
+                        <FieldError message={errors.area} />
                       </div>
                     </div>
                     <p className="mt-1 text-xs text-zinc-500">

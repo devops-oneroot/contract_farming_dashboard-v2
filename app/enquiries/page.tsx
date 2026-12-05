@@ -710,6 +710,7 @@ export default function EnquiriesPage() {
               aria-label="Search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={100}
               placeholder="Name, mobile or place"
               className="filter-control pl-8 pr-8"
             />

@@ -5,6 +5,19 @@ import { useEffect, useState } from "react";
 
 import { api, type Region } from "../lib/api";
 import { usePerm } from "../lib/use-perm";
+import { asShortText, LIMITS, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
+
+/** What is wrong with each of a region's fields, keyed by field (with `prefix`, e.g. "e-" for the row being edited). */
+const regionErrors = (r: { district: string; taluk: string; code: string }, prefix = "") => ({
+  [`${prefix}district`]: textError(r.district, { label: "the district", min: 3 }),
+  [`${prefix}taluk`]: textError(r.taluk, { label: "the taluk", min: 3 }),
+  [`${prefix}code`]: r.code.trim().length < 2 || r.code.trim().length > 6 ? "The code must be 2 to 6 letters or digits." : null,
+});
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 /**
  * The taluks the company sells in, and the code each one's bills carry.
@@ -27,6 +40,8 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "district" / "taluk" / "code" for the add row, "e-…" for the row being edited.
+  const { errors, check, clear, set, setErrors } = useFieldErrors<string>();
   /** The region being corrected, held as text while it is being typed. */
   const [editing, setEditing] = useState<{
     id: string;
@@ -58,15 +73,20 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
   }, [district]);
 
   const add = async () => {
-    setBusy(true);
     setError(null);
+    if (!check(regionErrors({ district, taluk, code }))) return;
+    setBusy(true);
     try {
       await api.createRegion({ district: district.trim(), taluk: taluk.trim(), code: code.trim() });
       setTaluk("");
       setCode("");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not add that region.");
+      const msg = e instanceof Error ? e.message : "Could not add that region.";
+      // A duplicate code or taluk is about that field.
+      if (/code/i.test(msg)) set("code", msg);
+      else if (/taluk/i.test(msg)) set("taluk", msg);
+      else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -74,8 +94,9 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
 
   const saveEdit = async () => {
     if (!editing) return;
-    setBusy(true);
     setError(null);
+    if (!check(regionErrors(editing, "e-"))) return;
+    setBusy(true);
     try {
       await api.updateRegion(editing.id, {
         district: editing.district.trim(),
@@ -85,7 +106,10 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
       setEditing(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save that region.");
+      const msg = e instanceof Error ? e.message : "Could not save that region.";
+      if (/code/i.test(msg)) set("e-code", msg);
+      else if (/taluk/i.test(msg)) set("e-taluk", msg);
+      else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -121,41 +145,64 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-4 px-4 py-4 sm:px-5">
           {perm.add && (
-            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
-              <input
-                list="region-districts"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="District"
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
-              />
+            <div className="grid items-start gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
+              <div>
+                <input
+                  list="region-districts"
+                  value={district}
+                  onChange={(e) => {
+                    setDistrict(asShortText(e.target.value));
+                    clear("district");
+                  }}
+                  maxLength={LIMITS.shortText}
+                  placeholder="District"
+                  aria-invalid={!!errors.district}
+                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.district)}
+                />
+                <FieldError message={errors.district} />
+              </div>
               <datalist id="region-districts">
                 {districts.map((d) => (
                   <option key={d} value={d} />
                 ))}
               </datalist>
-              <input
-                list="region-taluks"
-                value={taluk}
-                onChange={(e) => setTaluk(e.target.value)}
-                placeholder="Taluk"
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
-              />
+              <div>
+                <input
+                  list="region-taluks"
+                  value={taluk}
+                  onChange={(e) => {
+                    setTaluk(asShortText(e.target.value));
+                    clear("taluk");
+                  }}
+                  maxLength={LIMITS.shortText}
+                  placeholder="Taluk"
+                  aria-invalid={!!errors.taluk}
+                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.taluk)}
+                />
+                <FieldError message={errors.taluk} />
+              </div>
               <datalist id="region-taluks">
                 {taluks.map((t) => (
                   <option key={t} value={t} />
                 ))}
               </datalist>
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-                placeholder="CHM"
-                maxLength={6}
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm uppercase sm:w-24 dark:border-zinc-700"
-              />
+              <div className="sm:w-24">
+                <input
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+                    clear("code");
+                  }}
+                  placeholder="CHM"
+                  maxLength={6}
+                  aria-invalid={!!errors.code}
+                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm uppercase dark:border-zinc-700" + red(errors.code)}
+                />
+                <FieldError message={errors.code} />
+              </div>
               <button
                 onClick={add}
-                disabled={busy || !district.trim() || !taluk.trim() || code.trim().length < 2}
+                disabled={busy}
                 className="inline-flex items-center justify-center gap-1 rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
               >
                 <Plus size={15} /> Add
@@ -193,39 +240,60 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
                     <tr key={r._id}>
                       <td className="font-medium">
                         {open && editing ? (
+                          <>
                           <input
                             value={editing.taluk}
-                            onChange={(e) => setEditing({ ...editing, taluk: e.target.value })}
-                            className={cell}
+                            onChange={(e) => {
+                              setEditing({ ...editing, taluk: asShortText(e.target.value) });
+                              clear("e-taluk");
+                            }}
+                            maxLength={LIMITS.shortText}
+                            aria-invalid={!!errors["e-taluk"]}
+                            className={cell + red(errors["e-taluk"])}
                           />
+                          <FieldError message={errors["e-taluk"]} />
+                          </>
                         ) : (
                           r.taluk
                         )}
                       </td>
                       <td className="text-zinc-500">
                         {open && editing ? (
+                          <>
                           <input
                             value={editing.district}
-                            onChange={(e) => setEditing({ ...editing, district: e.target.value })}
-                            className={cell}
+                            onChange={(e) => {
+                              setEditing({ ...editing, district: asShortText(e.target.value) });
+                              clear("e-district");
+                            }}
+                            maxLength={LIMITS.shortText}
+                            aria-invalid={!!errors["e-district"]}
+                            className={cell + red(errors["e-district"])}
                           />
+                          <FieldError message={errors["e-district"]} />
+                          </>
                         ) : (
                           r.district
                         )}
                       </td>
                       <td>
                         {open && editing ? (
+                          <>
                           <input
                             value={editing.code}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setEditing({
                                 ...editing,
                                 code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
-                              })
-                            }
+                              });
+                              clear("e-code");
+                            }}
                             maxLength={6}
-                            className={`${cell} w-20 font-mono uppercase`}
+                            aria-invalid={!!errors["e-code"]}
+                            className={`${cell} w-20 font-mono uppercase${red(errors["e-code"])}`}
                           />
+                          <FieldError message={errors["e-code"]} />
+                          </>
                         ) : (
                           <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-xs dark:bg-zinc-800">
                             ENP-{r.code}
@@ -239,14 +307,17 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
                           <>
                             <button
                               onClick={saveEdit}
-                              disabled={busy || editing.code.length < 2 || !editing.taluk.trim()}
+                              disabled={busy}
                               className="rounded-lg p-1 text-brand-600 hover:bg-brand-50 disabled:opacity-40 dark:hover:bg-brand-950/40"
                               aria-label="Save"
                             >
                               <Check size={16} />
                             </button>
                             <button
-                              onClick={() => setEditing(null)}
+                              onClick={() => {
+                                setEditing(null);
+                                setErrors({});
+                              }}
                               className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                               aria-label="Cancel"
                             >
@@ -258,7 +329,7 @@ export function RegionsDialog({ onClose }: { onClose: () => void }) {
                             {perm.edit && (
                               <button
                                 onClick={() =>
-                                  setEditing({ id: r._id, district: r.district, taluk: r.taluk, code: r.code })
+                                  (setErrors({}), setEditing({ id: r._id, district: r.district, taluk: r.taluk, code: r.code }))
                                 }
                                 className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
                                 aria-label={`Edit ${r.taluk}`}

@@ -8,6 +8,26 @@ import { canDo } from "../lib/rbac";
 import { LoadingOverlay } from "../components/loading";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
+import { asInteger, asNote, asShortText, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
+
+/** A careers email or a web link (http/https). Local: the shared rules have no URL check. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const isEmailOrLink = (v: string) => {
+  if (EMAIL_RE.test(v)) return true;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+/** Long text on a job: about, responsibilities, requirements. */
+const JOB_TEXT_MAX = 3000;
 
 const FALLBACK_DEPARTMENTS = ["Agronomy", "Store", "Trade", "Sales", "Marketing", "Operations", "Technology", "Finance", "Other"];
 const FALLBACK_TYPES = ["Full-time", "Part-time", "Contract", "Internship"];
@@ -145,6 +165,7 @@ export default function JobsPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={100}
               placeholder="Role or location"
               aria-label="Search jobs"
               className="filter-control pl-8"
@@ -330,7 +351,12 @@ function JobDialog({
     isActive: editing?.isActive ?? true,
     sortOrder: editing?.sortOrder ?? nextSort,
   }));
-  const set = <K extends keyof WebsiteJobInput>(k: K, v: WebsiteJobInput[K]) => setF((p) => ({ ...p, [k]: v }));
+  const { errors, check, clear } = useFieldErrors<"title" | "location" | "openings" | "applyLink">();
+  // Typing in a field drops that field's message.
+  const set = <K extends keyof WebsiteJobInput>(k: K, v: WebsiteJobInput[K]) => {
+    setF((p) => ({ ...p, [k]: v }));
+    if (k === "title" || k === "location" || k === "openings" || k === "applyLink") clear(k);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -345,9 +371,25 @@ function JobDialog({
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!f.title.trim()) return setError("Role title is required");
-    if (!locations.length) return setError("Add at least one location");
-    if (!(f.openings >= 1)) return setError("Openings must be at least 1");
+    const shortPlace = locations.find((l) => l.length < 2);
+    const ok = check({
+      title: f.title.trim() ? textError(f.title, { label: "the role title", min: 3 }) : "Role title is required",
+      location: !locations.length
+        ? "Add at least one location"
+        : shortPlace
+          ? `"${shortPlace}" is too short for a location`
+          : null,
+      openings: !(f.openings >= 1)
+        ? "Openings must be at least 1"
+        : f.openings > 9999
+          ? "Openings cannot be more than 9999"
+          : null,
+      applyLink:
+        f.applyLink.trim() && !isEmailOrLink(f.applyLink.trim())
+          ? "Apply link must be an email address or a link starting with http:// or https://"
+          : null,
+    });
+    if (!ok) return;
     const body = { ...f, title: f.title.trim(), location: locations.join(", ") };
     setBusy(true);
     try {
@@ -390,7 +432,16 @@ function JobDialog({
         <div className="scroll-thin max-h-[70vh] space-y-4 overflow-y-auto px-5 py-4">
           <label className="block text-sm">
             <span className={label}>Role title *</span>
-            <input autoFocus value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Field sales executive" className={field} />
+            <input
+              autoFocus
+              value={f.title}
+              onChange={(e) => set("title", asShortText(e.target.value, 100))}
+              maxLength={100}
+              placeholder="e.g. Field sales executive"
+              aria-invalid={!!errors.title}
+              className={field + red(errors.title)}
+            />
+            <FieldError message={errors.title} />
           </label>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -418,7 +469,15 @@ function JobDialog({
 
           <label className="block text-sm">
             <span className={label}>Location * (comma separated)</span>
-            <input value={f.location} onChange={(e) => set("location", e.target.value)} placeholder="Chamarajanagar, Gokak" className={field} />
+            <input
+              value={f.location}
+              onChange={(e) => set("location", asShortText(e.target.value, 200))}
+              maxLength={200}
+              placeholder="Chamarajanagar, Gokak"
+              aria-invalid={!!errors.location}
+              className={field + red(errors.location)}
+            />
+            <FieldError message={errors.location} />
             {locations.length > 0 && (
               <span className="mt-1.5 flex flex-wrap gap-1.5">
                 {locations.map((l) => (
@@ -430,50 +489,60 @@ function JobDialog({
             )}
           </label>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid items-start gap-4 sm:grid-cols-3">
             <label className="block text-sm">
               <span className={label}>Experience</span>
-              <input value={f.experience} onChange={(e) => set("experience", e.target.value)} placeholder="e.g. 0-2 years" className={field} />
+              <input value={f.experience} onChange={(e) => set("experience", asNote(e.target.value, 50))} maxLength={50} placeholder="e.g. 0-2 years" className={field} />
             </label>
             <label className="block text-sm">
               <span className={label}>Openings</span>
               <input
-                type="number"
-                min={1}
-                value={f.openings}
-                onChange={(e) => set("openings", Number(e.target.value))}
-                className={field}
+                inputMode="numeric"
+                maxLength={4}
+                value={f.openings ? String(f.openings) : ""}
+                onChange={(e) => set("openings", Number(asInteger(e.target.value, 4)))}
+                aria-invalid={!!errors.openings}
+                className={field + red(errors.openings)}
               />
+              <FieldError message={errors.openings} />
             </label>
             <label className="block text-sm">
               <span className={label}>Salary (optional)</span>
-              <input value={f.salary} onChange={(e) => set("salary", e.target.value)} placeholder="e.g. ₹2.4–3 LPA" className={field} />
+              <input value={f.salary} onChange={(e) => set("salary", asNote(e.target.value, 50))} maxLength={50} placeholder="e.g. ₹2.4–3 LPA" className={field} />
             </label>
           </div>
 
           <label className="block text-sm">
             <span className={label}>About the role</span>
-            <textarea rows={3} value={f.description} onChange={(e) => set("description", e.target.value)} className={field} />
+            <textarea rows={3} value={f.description} onChange={(e) => set("description", asNote(e.target.value, JOB_TEXT_MAX))} maxLength={JOB_TEXT_MAX} className={field} />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm">
               <span className={label}>Responsibilities (one per line)</span>
-              <textarea rows={4} value={f.responsibilities} onChange={(e) => set("responsibilities", e.target.value)} className={field} />
+              <textarea rows={4} value={f.responsibilities} onChange={(e) => set("responsibilities", asNote(e.target.value, JOB_TEXT_MAX))} maxLength={JOB_TEXT_MAX} className={field} />
             </label>
             <label className="block text-sm">
               <span className={label}>Requirements (one per line)</span>
-              <textarea rows={4} value={f.requirements} onChange={(e) => set("requirements", e.target.value)} className={field} />
+              <textarea rows={4} value={f.requirements} onChange={(e) => set("requirements", asNote(e.target.value, JOB_TEXT_MAX))} maxLength={JOB_TEXT_MAX} className={field} />
             </label>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+          <div className="grid items-start gap-4 sm:grid-cols-[1fr_8rem]">
             <label className="block text-sm">
               <span className={label}>Apply link or email</span>
-              <input value={f.applyLink} onChange={(e) => set("applyLink", e.target.value)} placeholder="careers@oneroot.farm or a form link" className={field} />
+              <input
+                value={f.applyLink}
+                onChange={(e) => set("applyLink", e.target.value.trim().slice(0, 300))}
+                maxLength={300}
+                placeholder="careers@oneroot.farm or a form link"
+                aria-invalid={!!errors.applyLink}
+                className={field + red(errors.applyLink)}
+              />
+              <FieldError message={errors.applyLink} />
             </label>
             <label className="block text-sm">
               <span className={label}>Sort order</span>
-              <input type="number" value={f.sortOrder} onChange={(e) => set("sortOrder", Number(e.target.value) || 0)} className={field} />
+              <input inputMode="numeric" maxLength={4} value={String(f.sortOrder ?? 0)} onChange={(e) => set("sortOrder", Number(asInteger(e.target.value, 4)) || 0)} className={field} />
             </label>
           </div>
 

@@ -19,6 +19,12 @@ const ROLE_NAME: Record<string, string> = {
   attendance_staff: "Attendance staff",
 };
 import { Pagination, usePaged } from "../components/pagination";
+import { asInteger, asNote, asShortText, numberError, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 const PAGE_SIZE = 20;
 const NAME_MAX = 200;
@@ -161,6 +167,9 @@ function MeetupDialog({
   const [organizers, setOrganizers] = useState<{ _id: string; name: string; mobile: string; role: string }[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear } = useFieldErrors<
+    "name" | "date" | "village" | "taluk" | "district" | "expected" | "visited" | "organizer" | "products"
+  >();
 
   useEffect(() => {
     api
@@ -170,11 +179,7 @@ function MeetupDialog({
   }, []);
 
   const productsGiven = products.replace(/•/g, "").trim().length > 0;
-  const placeGiven = !!(place.village.trim() && place.taluk.trim() && place.district.trim());
   const expectedNum = Number(expected);
-  const expectedOk = expected.trim() !== "" && Number.isInteger(expectedNum) && expectedNum >= 1;
-  const visitedOk = visited.trim() === "" || (Number.isInteger(Number(visited)) && Number(visited) >= 0);
-  const ready = !!name.trim() && !!meetupDate && placeGiven && expectedOk && productsGiven && !!organizerId && visitedOk;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && onClose();
@@ -184,13 +189,21 @@ function MeetupDialog({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return setError("Meetup name is required.");
-    if (!meetupDate) return setError("Meetup date is required.");
-    if (!placeGiven) return setError("Location is required: pick the village.");
-    if (!expectedOk) return setError("Enter the number of expected farmers (1 or more).");
-    if (!productsGiven) return setError("Add at least one product.");
-    if (!organizerId) return setError("Choose the organizer.");
-    if (!visitedOk) return setError("Farmers visited must be a whole number.");
+    // Every field at once, each message under its own field.
+    const ok = check({
+      name: name.trim() ? textError(name, { label: "the meetup name", min: 3 }) : "Meetup name is required.",
+      date: !meetupDate && "Meetup date is required.",
+      village: place.village.trim() ? textError(place.village, { label: "the village" }) : "Pick or type the village.",
+      taluk: textError(place.taluk, { label: "the taluk" }),
+      district: textError(place.district, { label: "the district" }),
+      expected: expected.trim()
+        ? numberError(expected, { label: "number of expected farmers", max: 100000 })
+        : "Enter the number of expected farmers (1 or more).",
+      visited: numberError(visited, { required: false, allowZero: true, label: "number of farmers visited", max: 100000 }),
+      organizer: !organizerId && "Choose the organizer.",
+      products: !productsGiven && "Add at least one product.",
+    });
+    if (!ok) return;
     setSaving(true);
     setError(null);
     try {
@@ -222,6 +235,7 @@ function MeetupDialog({
         aria-labelledby="meetup-title"
         onClick={(e) => e.stopPropagation()}
         onSubmit={submit}
+        noValidate
         className="modal-panel flex flex-col sm:max-w-2xl"
       >
         <div className="flex items-start gap-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-900">
@@ -249,10 +263,15 @@ function MeetupDialog({
               required
               value={name}
               maxLength={NAME_MAX}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(asShortText(e.target.value, NAME_MAX));
+                clear("name");
+              }}
               placeholder="e.g. Paddy growers meet, Mandya"
-              className={field}
+              aria-invalid={!!errors.name}
+              className={field + red(errors.name)}
             />
+            <FieldError message={errors.name} />
           </label>
           {/* A div, not a label: the common calendar opens from its own button. */}
           <div>
@@ -266,9 +285,13 @@ function MeetupDialog({
               required
               value={meetupDate}
               min={editing ? undefined : todayYmd()}
-              onChange={(e) => setMeetupDate(e.target.value)}
+              onChange={(e) => {
+                setMeetupDate(e.target.value);
+                clear("date");
+              }}
               className="w-full"
             />
+            <FieldError message={errors.date} />
             <span className="mt-1 block text-xs text-zinc-400">The app offers a meetup until this day is over.</span>
           </div>
 
@@ -276,7 +299,17 @@ function MeetupDialog({
             <span className="mb-1 block text-sm font-medium">
               Location <span className="text-red-600">*</span>
             </span>
-            <LocationField value={place} onChange={setPlace} />
+            <LocationField
+              value={place}
+              onChange={(p) => {
+                // Only the parts that changed lose their message.
+                if (p.village !== place.village) clear("village");
+                if (p.taluk !== place.taluk) clear("taluk");
+                if (p.district !== place.district) clear("district");
+                setPlace(p);
+              }}
+              errors={{ village: errors.village, taluk: errors.taluk, district: errors.district }}
+            />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -285,30 +318,36 @@ function MeetupDialog({
                 Expected farmers <span className="text-red-600">*</span>
               </span>
               <input
-                type="number"
-                min={1}
-                step={1}
                 inputMode="numeric"
+                maxLength={6}
                 value={expected}
-                onChange={(e) => setExpected(e.target.value.replace(/\D/g, ""))}
+                onChange={(e) => {
+                  setExpected(asInteger(e.target.value, 6));
+                  clear("expected");
+                }}
                 placeholder="e.g. 50"
-                className={field}
+                aria-invalid={!!errors.expected}
+                className={field + red(errors.expected)}
               />
+              <FieldError message={errors.expected} />
             </label>
             <label className="block">
               <span className="mb-1 block text-sm font-medium">
                 Total farmers visited <span className="text-xs font-normal text-zinc-400">(optional)</span>
               </span>
               <input
-                type="number"
-                min={0}
-                step={1}
                 inputMode="numeric"
+                maxLength={6}
                 value={visited}
-                onChange={(e) => setVisited(e.target.value.replace(/\D/g, ""))}
+                onChange={(e) => {
+                  setVisited(asInteger(e.target.value, 6));
+                  clear("visited");
+                }}
                 placeholder="After the meetup"
-                className={field}
+                aria-invalid={!!errors.visited}
+                className={field + red(errors.visited)}
               />
+              <FieldError message={errors.visited} />
             </label>
           </div>
 
@@ -324,7 +363,10 @@ function MeetupDialog({
               placeholder={organizers === null ? "Loading app users…" : "Choose an app user"}
               emptyText="No app user matches"
               value={organizerId}
-              onChange={setOrganizerId}
+              onChange={(v) => {
+                setOrganizerId(v);
+                clear("organizer");
+              }}
               options={(organizers ?? []).map((o) => ({
                 value: o._id,
                 label: o.name || o.mobile,
@@ -332,13 +374,22 @@ function MeetupDialog({
               }))}
               className="w-full"
             />
+            <FieldError message={errors.organizer} />
           </div>
 
           <div>
             <span className="mb-1 block text-sm font-medium">
               Products <span className="text-red-600">*</span>
             </span>
-            <PointsOrParagraph value={products} onChange={setProducts} placeholder="e.g. Bio fertiliser 5 kg" />
+            <PointsOrParagraph
+              value={products}
+              onChange={(t) => {
+                setProducts(t);
+                clear("products");
+              }}
+              placeholder="e.g. Bio fertiliser 5 kg"
+              error={errors.products}
+            />
           </div>
 
           <label className="block">
@@ -346,7 +397,7 @@ function MeetupDialog({
             <textarea
               value={description}
               maxLength={DESC_MAX}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => setDescription(asNote(e.target.value, DESC_MAX))}
               rows={4}
               placeholder="What the meetup is about, where and when"
               className={`${field} resize-y`}
@@ -369,7 +420,7 @@ function MeetupDialog({
           </button>
           <button
             type="submit"
-            disabled={saving || !ready}
+            disabled={saving}
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
           >
             {saving ? "Saving…" : editing ? "Save changes" : "Save meetup"}
@@ -480,6 +531,7 @@ export default function FarmerMeetupsPage() {
               aria-label="Search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={100}
               placeholder="Meetup name or description"
               className="filter-control pl-8"
             />

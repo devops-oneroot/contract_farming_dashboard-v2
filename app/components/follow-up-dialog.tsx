@@ -5,6 +5,9 @@ import { CalendarClock, X } from "lucide-react";
 
 import { api, Person } from "../lib/api";
 import { Spinner } from "./loading";
+import { asNote, LIMITS } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
 
 /** yyyy-mm-dd for <input type="date">, from an ISO instant. */
 const asInputDate = (iso?: string | null) => {
@@ -43,6 +46,7 @@ export function FollowUpDialog({
   const [note, setNote] = useState(farmer.followUpNote ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear: clearError } = useFieldErrors<"date">();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -51,6 +55,7 @@ export function FollowUpDialog({
   }, [onClose]);
 
   const save = async (clear = false) => {
+    if (!clear && !check({ date: !date ? "Pick the day to come back." : min && date < min ? "The day cannot be in the past." : null })) return;
     setSaving(true);
     setError(null);
     try {
@@ -127,14 +132,25 @@ export function FollowUpDialog({
           type="date"
           value={date}
           min={min}
-          onChange={(e) => setDate(e.target.value)}
-          className="mb-3 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+          onChange={(e) => {
+            setDate(e.target.value);
+            clearError("date");
+          }}
+          aria-invalid={!!errors.date}
+          className={
+            "w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" +
+            (errors.date ? " border-red-500!" : "")
+          }
         />
+        <div className="mb-3">
+          <FieldError message={errors.date} />
+        </div>
 
         <label className="mb-1 block text-sm text-zinc-500">Why come back (optional)</label>
         <input
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => setNote(asNote(e.target.value, LIMITS.reason))}
+          maxLength={LIMITS.reason}
           placeholder="e.g. check the turmeric rot"
           className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
         />
@@ -169,7 +185,7 @@ export function FollowUpDialog({
             <button
               type="button"
               onClick={() => save()}
-              disabled={saving || !date}
+              disabled={saving}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2 sm:flex-none text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
             >
               {saving ? <Spinner size={14} className="" /> : null}

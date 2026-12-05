@@ -16,6 +16,9 @@ import {
 import { Loader } from "./loading";
 import { AudioPlayer } from "./audio-player";
 import { DateInput, Select } from "./ui";
+import { asNote, LIMITS } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
 
 // ------------------------------------------------------------------ labels
 
@@ -175,6 +178,7 @@ export function TeleCallDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { errors, check, clear: clearError } = useFieldErrors<"followUpAt">();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // A clock for the live timer, ticking once a second while the call is on.
   const [now, setNow] = useState(() => Date.now());
@@ -239,13 +243,11 @@ export function TeleCallDialog({
   const set = <K extends keyof TeleFeedbackInput>(k: K, v: TeleFeedbackInput[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
     setNotice(null);
+    if (k === "followUpAt" || k === "outcome") clearError("followUpAt");
   };
 
   const save = async () => {
-    if (form.outcome === "follow_up" && !form.followUpAt) {
-      setError("Pick the follow-up date to call again");
-      return;
-    }
+    if (!check({ followUpAt: form.outcome === "follow_up" && !form.followUpAt && "Pick the follow-up date to call again" })) return;
     setSaving(true);
     setError(null);
     try {
@@ -410,7 +412,8 @@ export function TeleCallDialog({
             <textarea
               rows={3}
               value={form.feedback}
-              onChange={(e) => set("feedback", e.target.value)}
+              onChange={(e) => set("feedback", asNote(e.target.value, LIMITS.note))}
+              maxLength={LIMITS.note}
               placeholder="What did the farmer say?"
               className={field}
             />
@@ -444,12 +447,14 @@ export function TeleCallDialog({
                   ))}
                 </Select>
               </div>
+              <FieldError message={errors.followUpAt} />
             </label>
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-zinc-500">Follow-up note</span>
               <input
                 value={form.followUpNote}
-                onChange={(e) => set("followUpNote", e.target.value)}
+                onChange={(e) => set("followUpNote", asNote(e.target.value, LIMITS.reason))}
+                maxLength={LIMITS.reason}
                 placeholder="e.g. Send the price list on WhatsApp"
                 className={field}
               />

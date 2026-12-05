@@ -7,6 +7,12 @@ import { api, CatalogCrop, Practice } from "../lib/api";
 import { LoadingBlock } from "./loading";
 import { ScreenFilters } from "./date-range-filter";
 import { usePerm } from "../lib/use-perm";
+import { asShortText, LIMITS, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
+
+/** An input's border colour: red while its field has an error. */
+const borderOf = (bad: unknown) => (bad ? "border-red-500" : "border-zinc-300 dark:border-zinc-700");
 
 type FormState = {
   id: string | null;
@@ -33,6 +39,8 @@ export function CropCatalogManager() {
   const [practices, setPractices] = useState<Record<string, Practice>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Field messages in red under the crop name and the variety box. */
+  const { errors, check, clear, set: setFieldError, setErrors } = useFieldErrors<"name" | "variety">();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
   const [saving, setSaving] = useState(false);
@@ -67,6 +75,7 @@ export function CropCatalogManager() {
   function openNew() {
     setForm(emptyForm());
     setError(null);
+    setErrors({});
     setOpen(true);
   }
 
@@ -80,11 +89,17 @@ export function CropCatalogManager() {
       preview: c.imageUrl,
     });
     setError(null);
+    setErrors({});
     setOpen(true);
   }
 
   function addVariety() {
     const v = form.varietyInput.trim();
+    const varietyMsg = v ? textError(v, { label: "a variety name" }) : null;
+    if (varietyMsg) {
+      setFieldError("variety", varietyMsg);
+      return;
+    }
     if (!v || form.varieties.some((x) => x.toLowerCase() === v.toLowerCase())) {
       setForm({ ...form, varietyInput: "" });
       return;
@@ -97,10 +112,7 @@ export function CropCatalogManager() {
   }
 
   async function submit() {
-    if (!form.name.trim()) {
-      setError("Crop name is required");
-      return;
-    }
+    if (!check({ name: textError(form.name, { label: "the crop name" }) })) return;
     setSaving(true);
     setError(null);
     try {
@@ -164,6 +176,7 @@ export function CropCatalogManager() {
               aria-label="Search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              maxLength={LIMITS.shortText}
               placeholder="Crop or variety…"
               className="filter-control pl-8"
             />
@@ -352,10 +365,16 @@ export function CropCatalogManager() {
                 <input
                   autoFocus
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => {
+                    setForm({ ...form, name: asShortText(e.target.value) });
+                    clear("name");
+                  }}
+                  maxLength={LIMITS.shortText}
                   placeholder="e.g. Turmeric"
-                  className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                  aria-invalid={!!errors.name}
+                  className={`w-full rounded-lg border ${borderOf(errors.name)} bg-transparent px-3 py-2`}
                 />
+                <FieldError message={errors.name} />
               </label>
 
               <div className="text-sm">
@@ -363,7 +382,12 @@ export function CropCatalogManager() {
                 <div className="flex gap-2">
                   <input
                     value={form.varietyInput}
-                    onChange={(e) => setForm({ ...form, varietyInput: e.target.value })}
+                    onChange={(e) => {
+                      setForm({ ...form, varietyInput: asShortText(e.target.value) });
+                      clear("variety");
+                    }}
+                    aria-invalid={!!errors.variety}
+                    maxLength={LIMITS.shortText}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -371,7 +395,7 @@ export function CropCatalogManager() {
                       }
                     }}
                     placeholder="e.g. Salem, then Enter"
-                    className="w-full min-w-0 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                    className={`w-full min-w-0 rounded-lg border ${borderOf(errors.variety)} bg-transparent px-3 py-2`}
                   />
                   <button
                     type="button"
@@ -381,6 +405,7 @@ export function CropCatalogManager() {
                     Add
                   </button>
                 </div>
+                <FieldError message={errors.variety} />
                 {form.varieties.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {form.varieties.map((v) => (

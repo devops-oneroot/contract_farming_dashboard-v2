@@ -741,6 +741,7 @@ export default function FieldSalesPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              maxLength={60}
               placeholder="Farmer, FPO, number or staff"
               aria-label="Search"
               className="h-9 w-full rounded-lg border border-zinc-300 bg-white pl-8 pr-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700 dark:bg-zinc-900"

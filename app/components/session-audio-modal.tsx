@@ -1,5 +1,9 @@
 "use client";
 
+// The day's audio is SWITCHED OFF (Dec 2026): this popup stays mounted on
+// Tracking and Daily Reports, but nothing opens it while DAY_AUDIO_ENABLED
+// (lib/features.ts) is false.
+
 import { useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, Download, Mic, MicOff, Timer, X } from "lucide-react";

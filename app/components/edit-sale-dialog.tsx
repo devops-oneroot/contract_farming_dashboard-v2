@@ -5,6 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api, type Fpo, type Person, type Product, type ProductSale } from "../lib/api";
 import { Select } from "./ui";
+import { asDecimal, asNote, asShortText, LIMITS, numberError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
+
+/** A small number input's border: red while its field has an error. */
+const numBorder = (bad: unknown) =>
+  bad ? "rounded-lg border border-red-500 bg-transparent px-2 py-1" : "rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 /**
@@ -141,6 +148,8 @@ export function EditSaleDialog({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Field messages, shown in red under each field. Line fields are keyed by row: q0, r0, d0…
+  const { errors, check, clear, setErrors } = useFieldErrors<string>();
 
   useEffect(() => {
     api.listProducts().then(setCatalog).catch(() => setCatalog([]));
@@ -252,12 +261,34 @@ export function EditSaleDialog({
       setError("A sale needs at least one product.");
       return;
     }
-    if (buyerKind === "farmer" && !farmerId) {
-      setError("Choose the farmer this sale went to.");
-      return;
+    const checks: Record<string, string | null> = {
+      buyer:
+        buyerKind === "farmer" && !farmerId
+          ? "Choose the farmer this sale went to."
+          : buyerKind === "fpo" && !fpoId
+            ? "Choose the FPO this sale went to."
+            : null,
+      charges: numberError(charges, { required: false, allowZero: true, label: "courier / other charges", max: 10000000 }),
+      basketOff: numberError(basketOff, {
+        required: false,
+        allowZero: true,
+        label: "basket discount",
+        max: basketOffType === "pct" ? 100 : undefined,
+      }),
+    };
+    for (const [n, l] of lines.entries()) {
+      const gross = (Number(l.qty) || 0) * (Number(l.unitPrice) || 0);
+      checks[`q${n}`] = numberError(l.qty, { label: "quantity", max: 100000 });
+      checks[`r${n}`] = numberError(l.unitPrice, { label: "rate", allowZero: true, max: 10000000 });
+      checks[`d${n}`] = numberError(l.discount, {
+        required: false,
+        allowZero: true,
+        label: "discount",
+        max: l.discountType === "pct" ? 100 : Math.max(0, Math.round(gross * 100) / 100),
+      });
     }
-    if (buyerKind === "fpo" && !fpoId) {
-      setError("Choose the FPO this sale went to.");
+    if (!check(checks)) {
+      setError(null);
       return;
     }
     setSaving(true);
@@ -323,14 +354,24 @@ export function EditSaleDialog({
               <div className="flex gap-2">
                 <Select
                   value={buyerKind}
-                  onChange={(e) => setBuyerKind(e.target.value as "farmer" | "fpo")}
+                  onChange={(e) => {
+                    setBuyerKind(e.target.value as "farmer" | "fpo");
+                    clear("buyer");
+                  }}
                   className="w-auto shrink-0 rounded-lg border border-zinc-300 bg-transparent px-2 py-2 text-sm dark:border-zinc-700"
                 >
                   <option value="farmer">Farmer</option>
                   <option value="fpo">FPO</option>
                 </Select>
                 {buyerKind === "farmer" ? (
-                  <Select value={farmerId} onChange={(e) => setFarmerId(e.target.value)} className={`${field} min-w-0`}>
+                  <Select
+                    value={farmerId}
+                    onChange={(e) => {
+                      setFarmerId(e.target.value);
+                      clear("buyer");
+                    }}
+                    className={`${field} min-w-0`}
+                  >
                     <option value="">Choose a farmer…</option>
                     {/* The sale's own buyer first, in case they are not on the
                         page of farmers that was loaded. */}
@@ -344,7 +385,14 @@ export function EditSaleDialog({
                     ))}
                   </Select>
                 ) : (
-                  <Select value={fpoId} onChange={(e) => setFpoId(e.target.value)} className={`${field} min-w-0`}>
+                  <Select
+                    value={fpoId}
+                    onChange={(e) => {
+                      setFpoId(e.target.value);
+                      clear("buyer");
+                    }}
+                    className={`${field} min-w-0`}
+                  >
                     <option value="">Choose an FPO…</option>
                     {sale.fpo?._id && !fpos.some((f) => f._id === sale.fpo?._id) && (
                       <option value={sale.fpo._id}>{sale.fpo.name} (current)</option>
@@ -357,6 +405,7 @@ export function EditSaleDialog({
                   </Select>
                 )}
               </div>
+              <FieldError message={errors.buyer} />
             </div>
 
             <label className="text-sm">
@@ -395,7 +444,8 @@ export function EditSaleDialog({
               <span className={label}>Invoice number</span>
               <input
                 value={invoiceNo}
-                onChange={(e) => setInvoiceNo(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ""))}
+                onChange={(e) => setInvoiceNo(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, "").slice(0, 30))}
+                maxLength={30}
                 placeholder="ENP-GOK01"
                 className={`${field} font-mono`}
               />
@@ -410,7 +460,8 @@ export function EditSaleDialog({
               <span className={label}>Crop</span>
               <input
                 value={cropName}
-                onChange={(e) => setCropName(e.target.value)}
+                onChange={(e) => setCropName(asShortText(e.target.value))}
+                maxLength={LIMITS.shortText}
                 placeholder="Optional"
                 className={field}
               />
@@ -463,27 +514,41 @@ export function EditSaleDialog({
                     <td>
                       <input
                         value={l.qty}
-                        onChange={(e) => set(i, { qty: e.target.value })}
+                        onChange={(e) => {
+                          set(i, { qty: asDecimal(e.target.value, { int: 6, dp: 2 }) });
+                          clear(`q${i}`);
+                        }}
                         inputMode="decimal"
-                        className="w-16 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+                        aria-invalid={!!errors[`q${i}`]}
+                        className={`w-16 ${numBorder(errors[`q${i}`])}`}
                       />
+                      <FieldError message={errors[`q${i}`]} />
                     </td>
                     <td>
                       <input
                         value={l.unitPrice}
-                        onChange={(e) => set(i, { unitPrice: e.target.value })}
+                        onChange={(e) => {
+                          set(i, { unitPrice: asDecimal(e.target.value, { int: 8, dp: 2 }) });
+                          clear(`r${i}`);
+                        }}
                         inputMode="decimal"
-                        className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+                        aria-invalid={!!errors[`r${i}`]}
+                        className={`w-24 ${numBorder(errors[`r${i}`])}`}
                       />
+                      <FieldError message={errors[`r${i}`]} />
                     </td>
                     <td>
                       <div className="flex items-center gap-1">
                         <input
                           value={l.discount}
-                          onChange={(e) => set(i, { discount: e.target.value })}
+                          onChange={(e) => {
+                            set(i, { discount: asDecimal(e.target.value, { int: l.discountType === "pct" ? 3 : 8, dp: 2 }) });
+                            clear(`d${i}`);
+                          }}
                           placeholder="0"
                           inputMode="decimal"
-                          className="w-16 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+                          aria-invalid={!!errors[`d${i}`]}
+                          className={`w-16 ${numBorder(errors[`d${i}`])}`}
                         />
                         <Select
                           value={l.discountType}
@@ -494,11 +559,16 @@ export function EditSaleDialog({
                           <option value="pct">%</option>
                         </Select>
                       </div>
+                      <FieldError message={errors[`d${i}`]} />
                     </td>
                     <td className="num">{money(preview.rows[i]?.net ?? 0)}</td>
                     <td className="text-right">
                       <button
-                        onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}
+                        onClick={() => {
+                          setLines((ls) => ls.filter((_, n) => n !== i));
+                          // Row keys shift when a line goes; stale messages would land on the wrong row.
+                          setErrors({});
+                        }}
                         className="rounded-lg p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
                         aria-label={`Remove ${l.name}`}
                       >
@@ -525,21 +595,30 @@ export function EditSaleDialog({
               <span className={label}>Courier / other charges (₹)</span>
               <input
                 value={charges}
-                onChange={(e) => setCharges(e.target.value)}
+                onChange={(e) => {
+                  setCharges(asDecimal(e.target.value, { int: 8, dp: 2 }));
+                  clear("charges");
+                }}
                 placeholder="0"
                 inputMode="decimal"
-                className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+                aria-invalid={!!errors.charges}
+                className={`w-24 ${numBorder(errors.charges)}`}
               />
+              <FieldError message={errors.charges} />
             </label>
             <label className="text-sm">
               <span className={label}>Discount on the whole basket</span>
               <div className="flex items-center gap-1">
                 <input
                   value={basketOff}
-                  onChange={(e) => setBasketOff(e.target.value)}
+                  onChange={(e) => {
+                    setBasketOff(asDecimal(e.target.value, { int: basketOffType === "pct" ? 3 : 8, dp: 2 }));
+                    clear("basketOff");
+                  }}
                   placeholder="0"
                   inputMode="decimal"
-                  className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+                  aria-invalid={!!errors.basketOff}
+                  className={`w-24 ${numBorder(errors.basketOff)}`}
                 />
                 <Select
                   value={basketOffType}
@@ -550,6 +629,7 @@ export function EditSaleDialog({
                   <option value="pct">%</option>
                 </Select>
               </div>
+              <FieldError message={errors.basketOff} />
             </label>
             </div>
             {/* The whole ladder, as the row and the printed bill show it — not
@@ -596,7 +676,8 @@ export function EditSaleDialog({
               <span className={label}>Note on the bill</span>
               <input
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setNotes(asNote(e.target.value, LIMITS.note))}
+                maxLength={LIMITS.note}
                 placeholder="Optional"
                 className={field}
               />
@@ -605,7 +686,8 @@ export function EditSaleDialog({
               <span className={label}>Why is this being corrected? (kept with the sale)</span>
               <input
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
+                onChange={(e) => setReason(asNote(e.target.value, LIMITS.reason))}
+                maxLength={LIMITS.reason}
                 placeholder="e.g. quantity was entered twice"
                 className={field}
               />

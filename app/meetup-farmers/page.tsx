@@ -117,6 +117,7 @@ export default function MeetupFarmersPage() {
                 setQuery(e.target.value);
                 setPage(1);
               }}
+              maxLength={100}
               placeholder="Search by name, phone or place…"
               className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />

@@ -8,8 +8,16 @@ import { useAuth } from "../lib/auth";
 import { Loader } from "../components/loading";
 import { roleLabel, roleStyle } from "../lib/rbac";
 import { Select } from "../components/ui";
+import { FieldError } from "../components/field-error";
+import { useFieldErrors } from "../lib/use-field-errors";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
+import { asMobile, asName, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError } from "../lib/validation";
 
 const MIN_PASSWORD = 8;
+/** Dashboard passwords are not tied to a mobile number, so they may run longer than the app's. */
+const MAX_PASSWORD = 64;
 
 function formatDate(iso?: string) {
   if (!iso) return "—";
@@ -204,11 +212,15 @@ function UserDialog({
 }) {
   const [name, setName] = useState(editing?.name ?? "");
   const [mobile, setMobile] = useState(editing?.mobile ?? "");
+  const [mobileBlurred, setMobileBlurred] = useState(false);
+  // A number saved before the 10-digit rule is accepted until it is changed.
+  const mobileUnchanged = !!editing && mobile.trim() === (editing.mobile ?? "");
   const [role, setRole] = useState<AdminRole>(editing?.role ?? "admin");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear, set } = useFieldErrors<"name" | "mobile" | "password">();
 
   // Esc closes, as in every other dialog.
   useEffect(() => {
@@ -220,12 +232,18 @@ function UserDialog({
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!name.trim()) return setError("Name is required");
-    if (!/^\d{10}$/.test(mobile.trim())) return setError("Enter a 10-digit mobile number");
-    if (!editing && password.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters`);
-    if (editing && password && password.length < MIN_PASSWORD) {
-      return setError(`New password must be at least ${MIN_PASSWORD} characters, or leave it blank`);
-    }
+    const ok = check({
+      name: nameError(name),
+      mobile: mobileUnchanged ? null : mobileError(mobile),
+      password: /\s/.test(password)
+        ? "Password cannot contain spaces"
+        : !editing && password.length < MIN_PASSWORD
+          ? `Password must be at least ${MIN_PASSWORD} characters`
+          : editing && password && password.length < MIN_PASSWORD
+            ? `New password must be at least ${MIN_PASSWORD} characters, or leave it blank`
+            : null,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       if (editing) {
@@ -247,7 +265,11 @@ function UserDialog({
         onSaved(`${admin.name} can now sign in with ${admin.mobile} as ${roleLabel(role, roles.find((r) => r.key === role)?.label)}. Give them the password you just set.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      const msg = err instanceof Error ? err.message : "Could not save";
+      // A reply about one field goes under that field.
+      if (/mobile|number|registered/i.test(msg)) set("mobile", msg);
+      else if (/password/i.test(msg)) set("password", msg);
+      else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -277,17 +299,36 @@ function UserDialog({
         <div className="space-y-4 px-5 py-4">
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-500">Name</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" className={field} />
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => {
+                setName(asName(e.target.value));
+                clear("name");
+              }}
+              maxLength={LIMITS.name}
+              placeholder="Full name"
+              aria-invalid={!!errors.name}
+              className={field + red(errors.name)}
+            />
+            <FieldError message={errors.name} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-500">Mobile number</span>
             <input
               value={mobile}
-              onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              onChange={(e) => {
+                setMobile(asMobile(e.target.value));
+                clear("mobile");
+              }}
+              onBlur={() => setMobileBlurred(true)}
+              maxLength={MOBILE_DIGITS}
               inputMode="numeric"
               placeholder="9900768505"
-              className={field}
+              aria-invalid={!!errors.mobile}
+              className={field + red(errors.mobile || (!mobileUnchanged && mobileHint(mobile, mobileBlurred)))}
             />
+            <FieldError message={errors.mobile ?? (mobileUnchanged ? null : mobileHint(mobile, mobileBlurred))} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-500">Role</span>
@@ -315,10 +356,15 @@ function UserDialog({
               <input
                 type={showPassword ? "text" : "password"}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value.replace(/\s/g, ""));
+                  clear("password");
+                }}
+                maxLength={MAX_PASSWORD}
                 placeholder={`At least ${MIN_PASSWORD} characters`}
                 autoComplete="new-password"
-                className={`${field} pr-10`}
+                aria-invalid={!!errors.password}
+                className={`${field} pr-10${red(errors.password)}`}
               />
               <button
                 type="button"
@@ -329,6 +375,7 @@ function UserDialog({
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            <FieldError message={errors.password} />
           </label>
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
           <p className="text-xs text-zinc-400">Tell them the password yourself - the dashboard cannot show it again.</p>

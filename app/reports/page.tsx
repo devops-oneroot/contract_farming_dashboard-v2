@@ -5,6 +5,7 @@ import { AudioLines, ChevronRight, Download, Info, Loader2, Paperclip } from "lu
 import { api, DailyReport, Person, SessionAudioSegment } from "../lib/api";
 import { DayDetailModal } from "../components/day-detail-modal";
 import { fmtDuration, SessionAudioModal } from "../components/session-audio-modal";
+import { DAY_AUDIO_ENABLED } from "../lib/features";
 import { AttendanceChip, fmtClock, hm, PresenceBadge, presenceOf } from "../components/attendance-status";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
@@ -37,7 +38,7 @@ const initials = (name: string) =>
 const Dash = () => <span className="text-zinc-400">—</span>;
 
 /** The Excel download: one row per report shown, for the filters set. */
-const REPORT_COLUMNS: ExportColumn<DailyReport>[] = [
+const ALL_REPORT_COLUMNS: ExportColumn<DailyReport>[] = [
   { key: "agent", label: "Field agent", value: (r) => r.user?.name || r.userName || "" },
   { key: "mobile", label: "Mobile", value: (r) => r.user?.mobile || "" },
   { key: "date", label: "Date", value: (r) => new Date(r.date).toLocaleDateString("en-IN") },
@@ -49,6 +50,8 @@ const REPORT_COLUMNS: ExportColumn<DailyReport>[] = [
   { key: "gpsKm", label: "GPS km", value: (r) => r.stats?.distanceKm ?? "" },
   { key: "food", label: "Food (₹)", value: (r) => r.foodExpense ?? "" },
   { key: "cashInHand", label: "Cash in hand (₹)", value: (r) => r.cashInHand ?? "" },
+  { key: "stockInHand", label: "Stock in hand", value: (r) => r.stockInHand || "" },
+  { key: "stockPhotos", label: "Stock photos", value: (r) => r.stockPhotos?.length ?? "" },
   { key: "visits", label: "Visits", value: (r) => r.stats?.visits ?? "" },
   { key: "onboarded", label: "Onboarded", value: (r) => r.stats?.newFarmers ?? "" },
   { key: "sales", label: "Sales", value: (r) => r.stats?.sales ?? "" },
@@ -57,6 +60,7 @@ const REPORT_COLUMNS: ExportColumn<DailyReport>[] = [
   { key: "expenses", label: "Expenses", value: (r) => r.dailyExpenses || "" },
   { key: "plan", label: "Plan for tomorrow", value: (r) => r.planOfActionTomorrow || "" },
 ];
+const REPORT_COLUMNS = ALL_REPORT_COLUMNS.filter((c) => DAY_AUDIO_ENABLED || c.key !== "recording");
 
 export default function ReportsPage() {
   const [reports, setReports] = useState<DailyReport[]>([]);
@@ -256,7 +260,7 @@ export default function ReportsPage() {
                 <th className="num">Cash in hand</th>
                 <th>Today&apos;s Expenses</th>
                 <th className="num">Visits</th>
-                <th>Recording</th>
+                {DAY_AUDIO_ENABLED && <th>Recording</th>}
                 <th />
               </tr>
             </thead>
@@ -326,6 +330,7 @@ export default function ReportsPage() {
                       </div>
                     </td>
                     <td className="num">{r.stats ? r.stats.visits : <Dash />}</td>
+                    {DAY_AUDIO_ENABLED && (
                     <td>
                       {r.sessionAudio?.count ? (
                         <button
@@ -342,6 +347,7 @@ export default function ReportsPage() {
                         <Dash />
                       )}
                     </td>
+                    )}
                     <td>
                       {open ? (
                         <button

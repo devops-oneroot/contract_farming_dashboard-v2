@@ -5,6 +5,11 @@ import { AlignLeft, List, MapPin, Plus, X } from "lucide-react";
 
 import { api } from "../lib/api";
 import { Spinner } from "../components/loading";
+import { asNote, asShortText, LIMITS } from "../lib/validation";
+import { FieldError } from "../components/field-error";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 type Place = { village: string; taluk: string; district: string };
 
@@ -16,7 +21,16 @@ const field =
  * meetup areas (Chamarajanagar, Gokak, Mudalagi) - the same list the app
  * suggests. Picking fills taluk and district; all three stay editable.
  */
-export function LocationField({ value, onChange }: { value: Place; onChange: (p: Place) => void }) {
+export function LocationField({
+  value,
+  onChange,
+  errors = {},
+}: {
+  value: Place;
+  onChange: (p: Place) => void;
+  /** What is wrong with each part, shown in red under it. */
+  errors?: Partial<Record<keyof Place, string | null>>;
+}) {
   const [hits, setHits] = useState<Place[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -58,14 +72,16 @@ export function LocationField({ value, onChange }: { value: Place; onChange: (p:
         <input
           value={value.village}
           onChange={(e) => {
-            onChange({ ...value, village: e.target.value });
+            onChange({ ...value, village: asShortText(e.target.value) });
             setOpen(true);
           }}
+          maxLength={LIMITS.shortText}
           onFocus={() => setOpen(true)}
           placeholder="Type the village name"
           aria-label="Village"
           autoComplete="off"
-          className={`${field} pl-9 pr-9`}
+          aria-invalid={!!errors.village}
+          className={`${field} pl-9 pr-9${red(errors.village)}`}
         />
         {loading && <Spinner size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-600" />}
         {open && value.village.trim().length >= 2 && !loading && (
@@ -98,21 +114,32 @@ export function LocationField({ value, onChange }: { value: Place; onChange: (p:
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          value={value.taluk}
-          onChange={(e) => onChange({ ...value, taluk: e.target.value })}
-          placeholder="Taluk"
-          aria-label="Taluk"
-          className={field}
-        />
-        <input
-          value={value.district}
-          onChange={(e) => onChange({ ...value, district: e.target.value })}
-          placeholder="District"
-          aria-label="District"
-          className={field}
-        />
+      <FieldError message={errors.village} />
+      <div className="grid grid-cols-2 items-start gap-2">
+        <div>
+          <input
+            value={value.taluk}
+            onChange={(e) => onChange({ ...value, taluk: asShortText(e.target.value) })}
+            maxLength={LIMITS.shortText}
+            placeholder="Taluk"
+            aria-label="Taluk"
+            aria-invalid={!!errors.taluk}
+            className={field + red(errors.taluk)}
+          />
+          <FieldError message={errors.taluk} />
+        </div>
+        <div>
+          <input
+            value={value.district}
+            onChange={(e) => onChange({ ...value, district: asShortText(e.target.value) })}
+            maxLength={LIMITS.shortText}
+            placeholder="District"
+            aria-label="District"
+            aria-invalid={!!errors.district}
+            className={field + red(errors.district)}
+          />
+          <FieldError message={errors.district} />
+        </div>
       </div>
     </div>
   );
@@ -143,10 +170,13 @@ export function PointsOrParagraph({
   value,
   onChange,
   placeholder,
+  error,
 }: {
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
+  /** What is wrong with the products, shown in red under them. */
+  error?: string | null;
 }) {
   const [mode, setMode] = useState<"points" | "paragraph">(() => (isBullets(value) ? "points" : "paragraph"));
   const [points, setPoints] = useState<string[]>(() => fromText(value));
@@ -195,10 +225,12 @@ export function PointsOrParagraph({
       {mode === "paragraph" ? (
         <textarea
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(asNote(e.target.value, LIMITS.note))}
+          maxLength={LIMITS.note}
           rows={4}
           placeholder={placeholder}
-          className={`${field} resize-y`}
+          aria-invalid={!!error}
+          className={`${field} resize-y${red(error)}`}
         />
       ) : (
         <div className="space-y-1.5">
@@ -207,7 +239,8 @@ export function PointsOrParagraph({
               <span className="w-4 shrink-0 text-center text-brand-600">•</span>
               <input
                 value={p}
-                onChange={(e) => setPoint(i, e.target.value)}
+                onChange={(e) => setPoint(i, asNote(e.target.value, 200))}
+                maxLength={200}
                 onKeyDown={(e) => {
                   // Enter adds the next point, like a list.
                   if (e.key === "Enter") {
@@ -217,7 +250,8 @@ export function PointsOrParagraph({
                 }}
                 placeholder={i === 0 ? placeholder : "Next product"}
                 aria-label={`Product ${i + 1}`}
-                className={field}
+                aria-invalid={!!error}
+                className={field + red(error)}
               />
               {points.length > 1 && (
                 <button
@@ -244,6 +278,7 @@ export function PointsOrParagraph({
           </button>
         </div>
       )}
+      <FieldError message={error} />
     </div>
   );
 }

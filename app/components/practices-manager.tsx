@@ -6,6 +6,15 @@ import { api, Practice, PopStep, Product } from "../lib/api";
 import { LoadingBlock } from "./loading";
 import { Select } from "./ui";
 import { usePerm } from "../lib/use-perm";
+import { asInteger, asNote, asShortText, LIMITS, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
+
+/** An input's border colour: red while its field has an error. */
+const borderOf = (bad: unknown) => (bad ? "border-red-500" : "border-zinc-300 dark:border-zinc-700");
+
+/** Longest crop cycle a package of practices may describe: ten years, in days. */
+const MAX_DAYS = 3650;
 
 const emptyStep = (): PopStep => ({
   day: [0, 0],
@@ -29,6 +38,8 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Field messages in red under each field: duration, and per step op<i> / day<i>.
+  const { errors, check, clear, setErrors } = useFieldErrors<string>();
 
   const load = async (selectKey?: string) => {
     setLoading(true);
@@ -90,6 +101,7 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
     setSteps(p.steps.map((s) => ({ ...s, day: [s.day[0], s.day[1]] })));
     setMsg(null);
     setError(null);
+    setErrors({});
   }
 
   function updateStep(i: number, patch: Partial<PopStep>) {
@@ -113,6 +125,8 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
 
   function removeStep(i: number) {
     setSteps((prev) => prev.filter((_, idx) => idx !== i));
+    // Step keys are positions; once one goes, old messages would sit on the wrong step.
+    setErrors({});
   }
 
   function move(i: number, dir: -1 | 1) {
@@ -123,13 +137,29 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
       [next[i], next[j]] = [next[j], next[i]];
       return next;
     });
+    setErrors({});
   }
 
   async function save() {
     if (!activeKey) return;
-    setSaving(true);
     setMsg(null);
     setError(null);
+    const duration = Number(durationDays) || 0;
+    const checks: Record<string, string | null> = {
+      duration: duration > MAX_DAYS ? `Cycle duration cannot be more than ${MAX_DAYS} days.` : null,
+    };
+    for (const [i, s] of steps.entries()) {
+      checks[`op${i}`] = textError(s.operation ?? "", { label: "the operation title" });
+      const [from, to] = s.day;
+      checks[`day${i}`] =
+        to && from > to
+          ? `"From" day (${from}) is after the "To" day (${to}).`
+          : duration && Math.max(from, to) > duration
+            ? `Day ${Math.max(from, to)} is past the ${duration}-day cycle.`
+            : null;
+    }
+    if (!check(checks)) return;
+    setSaving(true);
     try {
       await api.updatePractice(activeKey, { durationDays: Number(durationDays) || 0, steps });
       setMsg("Saved ✓");
@@ -142,8 +172,10 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
   }
 
   async function addCrop() {
-    const crop = window.prompt("New crop name (e.g. Chilli):")?.trim();
+    const crop = asShortText(window.prompt("New crop name (e.g. Chilli):") ?? "").trim();
     if (!crop) return;
+    const cropMsg = textError(crop, { label: "the crop name" });
+    if (cropMsg) return setError(cropMsg);
     try {
       const created = await api.createPractice({ crop, durationDays: 0, steps: [] });
       await load(created.key);
@@ -210,13 +242,18 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
               <label className="text-sm">
                 <span className="mb-1 block text-zinc-500">Cycle duration (days)</span>
                 <input
-                  type="number"
-                  min={0}
+                  inputMode="numeric"
+                  maxLength={4}
                   placeholder="e.g. 230"
                   value={durationDays || ""}
-                  onChange={(e) => setDurationDays(Number(e.target.value))}
-                  className="w-32 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                  onChange={(e) => {
+                    setDurationDays(Number(asInteger(e.target.value, 4)));
+                    clear("duration");
+                  }}
+                  aria-invalid={!!errors.duration}
+                  className={`w-32 rounded-lg border ${borderOf(errors.duration)} bg-transparent px-3 py-2`}
                 />
+                <FieldError message={errors.duration} />
               </label>
               {!scoped && perm.delete && (
                 <button
@@ -243,37 +280,57 @@ export function PracticesManager({ crop }: { crop?: string } = {}) {
                     </div>
 
                     <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <label className="text-xs text-zinc-500">Day</label>
                         <input
-                          type="number"
-                          min={0}
+                          inputMode="numeric"
+                          maxLength={4}
                           placeholder="From"
                           value={s.day[0] || ""}
-                          onChange={(e) => updateDay(i, 0, Number(e.target.value))}
-                          className="w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 text-sm dark:border-zinc-700"
+                          onChange={(e) => {
+                            updateDay(i, 0, Number(asInteger(e.target.value, 4)));
+                            clear(`day${i}`);
+                          }}
+                          aria-invalid={!!errors[`day${i}`]}
+                          className={`w-20 rounded-lg border ${borderOf(errors[`day${i}`])} bg-transparent px-2 py-1.5 text-sm`}
                         />
                         <span className="text-zinc-400">–</span>
                         <input
-                          type="number"
-                          min={0}
+                          inputMode="numeric"
+                          maxLength={4}
                           placeholder="To"
                           value={s.day[1] || ""}
-                          onChange={(e) => updateDay(i, 1, Number(e.target.value))}
-                          className="w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 text-sm dark:border-zinc-700"
+                          onChange={(e) => {
+                            updateDay(i, 1, Number(asInteger(e.target.value, 4)));
+                            clear(`day${i}`);
+                          }}
+                          aria-invalid={!!errors[`day${i}`]}
+                          className={`w-20 rounded-lg border ${borderOf(errors[`day${i}`])} bg-transparent px-2 py-1.5 text-sm`}
                         />
                       </div>
+                      <FieldError message={errors[`day${i}`]} />
+                      </div>
 
-                      <input
-                        placeholder="Operation (title)"
-                        value={s.operation}
-                        onChange={(e) => updateStep(i, { operation: e.target.value })}
-                        className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm sm:col-span-2 dark:border-zinc-700"
-                      />
+                      <div className="sm:col-span-2">
+                        <input
+                          placeholder="Operation (title)"
+                          value={s.operation}
+                          onChange={(e) => {
+                            updateStep(i, { operation: asShortText(e.target.value, 100) });
+                            clear(`op${i}`);
+                          }}
+                          maxLength={100}
+                          aria-invalid={!!errors[`op${i}`]}
+                          className={`w-full rounded-lg border ${borderOf(errors[`op${i}`])} bg-transparent px-3 py-1.5 text-sm`}
+                        />
+                        <FieldError message={errors[`op${i}`]} />
+                      </div>
                       <textarea
                         placeholder="Details"
                         value={s.details}
-                        onChange={(e) => updateStep(i, { details: e.target.value })}
+                        onChange={(e) => updateStep(i, { details: asNote(e.target.value, LIMITS.note) })}
+                        maxLength={LIMITS.note}
                         rows={2}
                         className="rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm sm:col-span-2 dark:border-zinc-700"
                       />

@@ -20,6 +20,12 @@ import { Pagination } from "./pagination";
 import { usePerm } from "../lib/use-perm";
 import { useDateRange } from "../lib/date-range";
 import { DopList, dopText } from "./dop-list";
+import { FieldError } from "./field-error";
+import { useFieldErrors } from "../lib/use-field-errors";
+
+/** Red border on a field that has an error message under it. */
+const red = (on: unknown) => (on ? " border-red-500!" : "");
+import { asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError } from "../lib/validation";
 
 const when = (s?: string | null) => (s ? new Date(s) : null);
 
@@ -205,6 +211,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   const [adding, setAdding] = useState(false);
   const [agronomists, setAgronomists] = useState<Person[]>([]);
   const [catalog, setCatalog] = useState<CatalogCrop[]>([]);
+  const [mobileBlurred, setMobileBlurred] = useState(false);
   const [form, setForm] = useState({
     name: "",
     mobile: "",
@@ -223,6 +230,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   const [location, setLocation] = useState<FarmLocation>(EMPTY_LOCATION);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const { errors, check, clear, set, setErrors } = useFieldErrors<"name" | "mobile" | "dop">();
 
   /**
    * One page from the server, filters and search included.
@@ -364,6 +372,8 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
     });
     setLocation(EMPTY_LOCATION);
     setFormError(null);
+    setErrors({});
+    setMobileBlurred(false);
     setAdding(true);
   };
 
@@ -372,16 +382,18 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
 
   const submitAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    // A crop needs its planting date - the server refuses one without.
-    if (form.crop && !form.dop) {
-      setFormError(`Please enter the date of planting (D.O.P) for ${form.crop}.`);
-      return;
-    }
+    const ok = check({
+      name: nameError(form.name, { label: "farmer's name" }),
+      mobile: mobileError(form.mobile),
+      // A crop needs its planting date - the server refuses one without.
+      dop: form.crop && !form.dop && `Please enter the date of planting (D.O.P) for ${form.crop}.`,
+    });
+    if (!ok) return;
     setSaving(true);
     setFormError(null);
     try {
       await api.createFarmer({
-        name: form.name,
+        name: form.name.trim(),
         mobile: form.mobile,
         agronomistId: form.agronomistId || null,
         // Meaningless without someone to do the visiting, so it only goes up
@@ -400,7 +412,10 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
       setAdding(false);
       await load();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not add farmer");
+      const msg = err instanceof Error ? err.message : "Could not add farmer";
+      // A reply about the number (already registered…) goes under the number.
+      if (/mobile|number|registered/i.test(msg)) set("mobile", msg);
+      else setFormError(msg);
     } finally {
       setSaving(false);
     }
@@ -457,6 +472,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
             <input
               value={query}
               onChange={(e) => applyFilter(setQuery)(e.target.value)}
+              maxLength={LIMITS.shortText}
               placeholder="Search by name, number or place…"
               className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />
@@ -1026,23 +1042,34 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
               <Field label="Name" required>
                 <input
                   value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  required
+                  onChange={(e) => {
+                    setForm((f) => ({ ...f, name: asName(e.target.value) }));
+                    clear("name");
+                  }}
+                  maxLength={LIMITS.name}
                   autoFocus
                   placeholder="Farmer's full name"
-                  className={FIELD}
+                  aria-invalid={!!errors.name}
+                  className={FIELD + red(errors.name)}
                 />
+                <FieldError message={errors.name} />
               </Field>
 
               <Field label="Mobile number" required>
                 <input
                   value={form.mobile}
-                  onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))}
-                  required
+                  onChange={(e) => {
+                    setForm((f) => ({ ...f, mobile: asMobile(e.target.value) }));
+                    clear("mobile");
+                  }}
+                  onBlur={() => setMobileBlurred(true)}
+                  maxLength={MOBILE_DIGITS}
                   inputMode="numeric"
                   placeholder="10-digit number"
-                  className={FIELD}
+                  aria-invalid={!!errors.mobile}
+                  className={FIELD + red(errors.mobile || mobileHint(form.mobile, mobileBlurred))}
                 />
+                <FieldError message={errors.mobile ?? mobileHint(form.mobile, mobileBlurred)} />
               </Field>
 
               <Field label="Assign agronomist">
@@ -1145,7 +1172,8 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                       ) : (
                         <input
                           value={form.variety}
-                          onChange={(e) => setForm((f) => ({ ...f, variety: e.target.value }))}
+                          onChange={(e) => setForm((f) => ({ ...f, variety: asShortText(e.target.value) }))}
+                          maxLength={LIMITS.shortText}
                           placeholder="Variety name"
                           className={FIELD}
                         />
@@ -1165,12 +1193,16 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                     >
                       <input
                         type="date"
-                        required
                         max={new Date().toISOString().slice(0, 10)}
                         value={form.dop}
-                        onChange={(e) => setForm((f) => ({ ...f, dop: e.target.value }))}
-                        className={FIELD}
+                        onChange={(e) => {
+                          setForm((f) => ({ ...f, dop: e.target.value }));
+                          clear("dop");
+                        }}
+                        aria-invalid={!!errors.dop}
+                        className={FIELD + red(errors.dop)}
                       />
+                      <FieldError message={errors.dop} />
                     </Field>
                   </>
                 ) : null}

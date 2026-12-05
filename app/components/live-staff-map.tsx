@@ -5,6 +5,7 @@ import { AudioLines, Eye, EyeOff, Loader2, Maximize2, MapPin, RefreshCw, X } fro
 import { api, type LiveMap, type LiveMapSession, type SessionAudioSegment } from "../lib/api";
 import dynamic from "next/dynamic";
 import { fmtDuration } from "../lib/duration";
+import { DAY_AUDIO_ENABLED } from "../lib/features";
 import { localDay } from "./date-range-filter";
 import { PhotoThumb } from "./lightbox";
 import { PresenceBadge, presence } from "./attendance-status";
@@ -257,9 +258,12 @@ function StaffMapFrame({
   fitKey,
   focus,
   interactive = true,
+  loading = false,
 }: {
   sessions: MapSession[];
   fitKey: string;
+  /** True while this day's data is being fetched: `sessions` is empty or another day's, so nothing is posted. */
+  loading?: boolean;
   focus?: { id: string; n: number } | null;
   interactive?: boolean;
 }) {
@@ -277,7 +281,11 @@ function StaffMapFrame({
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    // Wait for the day's data. The frame is up before the first fetch returns,
+    // and drawing that empty list used to spend the one "fit everyone" on
+    // nothing - leaving the map on its default view, with everyone off-screen
+    // until the popup (a fresh frame, built with the data) was opened.
+    if (!ready || loading) return;
     const fit = fitted.current !== fitKey;
     post({
       type: "livemap:data",
@@ -289,8 +297,10 @@ function StaffMapFrame({
         statusLabel: STATUS_LOOK[s.status].label,
       })),
     });
-    fitted.current = fitKey;
-  }, [ready, sessions, fitKey, post]);
+    // Only a draw with someone in it counts as fitted: on a day nobody has
+    // started yet, the first person to start is zoomed to when they appear.
+    if (sessions.length) fitted.current = fitKey;
+  }, [ready, loading, sessions, fitKey, post]);
 
   useEffect(() => {
     if (ready && focus) post({ type: "livemap:focus", id: focus.id });
@@ -432,6 +442,34 @@ function DayBar({ s, now }: { s: MapSession; now: number }) {
 }
 
 /** Small table beside the map: who, their day, status, audio, route. */
+/** The day's START and END photos as small thumbnails (click to enlarge), or a dash. */
+function DayShots({ s }: { s: MapSession }) {
+  const shots = [
+    { url: s.startPhotoUrl, label: "Start" },
+    { url: s.endPhotoUrl, label: "End" },
+  ].filter((p) => p.url);
+  if (!shots.length) return <span className="text-xs text-zinc-400">—</span>;
+  const group = shots.map((x) => ({ url: x.url, caption: `${s.user.name} - ${x.label}` }));
+  return (
+    // Start and End side by side, never wrapped onto two lines.
+    <div className="flex flex-nowrap gap-1">
+      {shots.map((p, i) => (
+        <div key={p.label} className="flex shrink-0 flex-col items-center">
+          <PhotoThumb
+            url={p.url}
+            caption={`${s.user.name} - ${p.label}`}
+            group={group}
+            index={i}
+            alt={p.label}
+            className="h-8 w-8 rounded-md object-cover ring-1 ring-zinc-200 dark:ring-zinc-700"
+          />
+          <span className="mt-0.5 text-[10px] text-zinc-500">{p.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function StaffTable({
   sessions,
   notStarted,
@@ -448,10 +486,12 @@ function StaffTable({
       <thead>
         <tr>
           <th className={TH}>Agent</th>
-          <th className={`${TH} hidden w-[30%] sm:table-cell`}>Day</th>
-          <th className={`${TH} w-[26%] sm:w-[19%]`}>Status</th>
-          <th className={`${TH} w-[24%] sm:w-[17%]`}>Audio</th>
-          <th className={`${TH} w-11 px-1`}>
+          <th className={`${TH} hidden w-[27%] sm:table-cell`}>Day</th>
+          <th className={`${TH} w-[24%] sm:w-[17%]`}>Status</th>
+          {DAY_AUDIO_ENABLED && <th className={`${TH} w-[24%] sm:w-[17%]`}>Audio</th>}
+          {/* Wide enough for the Start and End thumbnails side by side. */}
+          <th className={`${TH} w-[92px]`}>Photos</th>
+          <th className={`${TH} w-[76px] px-1`}>
             <span className="sr-only">Route</span>
           </th>
         </tr>
@@ -484,11 +524,16 @@ function StaffTable({
               <StatusBadge status={s.status} />
               {s.live && s.lastAt ? <div className="mt-0.5 text-[11px] text-zinc-500">last {fmtTime(s.lastAt)}</div> : null}
             </td>
+            {DAY_AUDIO_ENABLED && (
+              <td className={TD}>
+                <AudioChip s={s} actions={actions} compact />
+              </td>
+            )}
             <td className={TD}>
-              <AudioChip s={s} actions={actions} compact />
+              <DayShots s={s} />
             </td>
             <td className={`${TD} px-1`}>
-              <RouteButton s={s} actions={actions} label={false} />
+              <RouteButton s={s} actions={actions} />
             </td>
           </tr>
         ))}
@@ -507,6 +552,7 @@ function StaffTable({
             <td className={TD}>
               <NotStartedBadge />
             </td>
+            {DAY_AUDIO_ENABLED && <td className={`${TD} text-zinc-400`}>—</td>}
             <td className={`${TD} text-zinc-400`}>—</td>
             <td className={TD} />
           </tr>
@@ -723,7 +769,7 @@ function FullStaffTable({
   hidden: LiveMap["notStarted"];
   actions: RowActions;
 }) {
-  const COLS: { key: keyof ReturnType<typeof dayParts>; label: string; w: string }[] = [
+  const ALL_COLS: { key: keyof ReturnType<typeof dayParts>; label: string; w: string }[] = [
     { key: "agent", label: "Agent", w: "w-[15%]" },
     { key: "status", label: "Status", w: "w-[11%]" },
     { key: "day", label: "Day", w: "w-[15%]" },
@@ -734,6 +780,7 @@ function FullStaffTable({
     { key: "audio", label: "Day audio", w: "w-[9%]" },
     { key: "route", label: "", w: "w-[6%]" },
   ];
+  const COLS = ALL_COLS.filter((c) => DAY_AUDIO_ENABLED || c.key !== "audio");
   const rows = sessions.map((s) => ({ s, parts: dayParts(s, actions) }));
   return (
     <>
@@ -801,7 +848,7 @@ function FullStaffTable({
                   ))}
                 </dl>
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                  {parts.audio}
+                  {DAY_AUDIO_ENABLED ? parts.audio : <span />}
                   {parts.route}
                 </div>
               </article>
@@ -1026,7 +1073,7 @@ Their app keeps tracking. You can show them again from "Hidden from tracking" in
           <EyeOff size={11} /> {hidden.length} hidden
         </button>
       ) : null}
-      {audioSecs > 0 ? (
+      {DAY_AUDIO_ENABLED && audioSecs > 0 ? (
         <span className="hidden items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 sm:inline-flex dark:bg-brand-500/10 dark:text-brand-300">
           <AudioLines size={11} /> {fmtDuration(audioSecs)} audio
         </span>
@@ -1060,7 +1107,9 @@ Their app keeps tracking. You can show them again from "Hidden from tracking" in
           className="card group relative h-full min-h-0 cursor-pointer overflow-hidden p-0"
           title="Open the large map"
         >
-          {expanded !== "map" && <StaffMapFrame sessions={sessions} fitKey={date} interactive={false} />}
+          {expanded !== "map" && (
+            <StaffMapFrame sessions={sessions} fitKey={date} loading={loading} interactive={false} />
+          )}
           {/* Over the frame, so the click reaches the page instead of the map. */}
           <div className="absolute inset-0" />
           <span className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-lg bg-white/90 px-2 py-1 text-xs font-medium text-zinc-700 shadow group-hover:bg-white">
@@ -1108,7 +1157,7 @@ Their app keeps tracking. You can show them again from "Hidden from tracking" in
             </div>
             {expanded === "map" ? (
               <div className="min-h-0 flex-1">
-                <StaffMapFrame sessions={sessions} fitKey={date} />
+                <StaffMapFrame sessions={sessions} fitKey={date} loading={loading} />
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col">

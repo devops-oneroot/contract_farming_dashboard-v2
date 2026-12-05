@@ -28,6 +28,9 @@ import {
 import { useAuth } from "../lib/auth";
 import { LoadingBlock } from "../components/loading";
 import { Select } from "../components/ui";
+import { asNote, asShortText, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
 import { COLOR_DOT, MODULE_INFO, canDo, roleStyle } from "../lib/rbac";
 
 const ACTIONS: { key: PermAction; label: string; icon: typeof Eye }[] = [
@@ -482,6 +485,7 @@ function RoleDialog({
   const [copyFrom, setCopyFrom] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors, check, clear, set } = useFieldErrors<"label">();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -493,7 +497,7 @@ function RoleDialog({
     e.preventDefault();
     setError(null);
     const name = label.trim();
-    if (!name) return setError("Role name is required");
+    if (!check({ label: textError(name, { label: "the role name", min: 3 }) })) return;
     setBusy(true);
     try {
       if (editing) {
@@ -514,7 +518,10 @@ function RoleDialog({
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the role");
+      const msg = err instanceof Error ? err.message : "Could not save the role";
+      // "A role with that name already exists" belongs under the name.
+      if (/name|exists|already/i.test(msg)) set("label", msg);
+      else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -552,10 +559,15 @@ function RoleDialog({
               autoFocus
               value={label}
               maxLength={40}
-              onChange={(e) => setLabel(e.target.value)}
+              onChange={(e) => {
+                setLabel(asShortText(e.target.value, 40));
+                clear("label");
+              }}
               placeholder="e.g. Field Officer"
-              className={field}
+              aria-invalid={!!errors.label}
+              className={field + (errors.label ? " border-red-500!" : "")}
             />
+            <FieldError message={errors.label} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-500">Description (optional)</span>
@@ -563,7 +575,7 @@ function RoleDialog({
               value={description}
               maxLength={200}
               rows={2}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => setDescription(asNote(e.target.value, 200))}
               placeholder="What people with this role do"
               className={field}
             />

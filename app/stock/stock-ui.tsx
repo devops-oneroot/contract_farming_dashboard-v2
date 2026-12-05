@@ -6,6 +6,18 @@ import { Plus, Trash2, X, type LucideIcon } from "lucide-react";
 import { api, type Product, type StockEntryType, type StoreEntryType } from "../lib/api";
 import { Select } from "../components/ui";
 import { usePerm } from "../lib/use-perm";
+import { asInteger, asNote, LIMITS, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
+
+/** A stock-form control's border: red while its field has an error. */
+const stockBorder = (bad: unknown) => (bad ? "border-red-500" : "border-zinc-200 dark:border-zinc-800");
+
+/** Whole-number quantity; an adjustment may also start with a minus to take stock away. */
+const asQty = (v: string, signed: boolean) => {
+  const minus = signed && v.trim().startsWith("-");
+  return (minus ? "-" : "") + asInteger(v, 6);
+};
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 export const qty = (n: number) => Math.round(n).toLocaleString("en-IN");
@@ -253,6 +265,8 @@ export function EntryDialog({
   const [date, setDate] = useState(() => localDay());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Field messages in red under each field. Line fields are keyed by the line's key: p0, v0, q0…
+  const { errors, check, clear } = useFieldErrors<string>();
 
   useEffect(() => {
     api
@@ -266,8 +280,26 @@ export function EntryDialog({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   const save = async () => {
-    setBusy(true);
     setError(null);
+    const filled = lines.filter((l) => l.product);
+    const checks: Record<string, string | null> = {
+      // Nothing chosen at all: said under the first line's product.
+      [`p${lines[0]?.key ?? 0}`]: filled.length ? null : "Choose at least one product.",
+      note: type === "adjust" ? textError(note, { label: "a reason for the adjustment", min: 3 }) : null,
+    };
+    for (const l of filled) {
+      const p = byId.get(l.product);
+      checks[`v${l.key}`] = (p?.variants ?? []).length && !l.variant ? "Choose a size." : null;
+      const n = Number(l.qty);
+      checks[`q${l.key}`] =
+        !l.qty.trim() || l.qty === "-" || !Number.isInteger(n)
+          ? "Enter a whole-number quantity."
+          : (type === "adjust" ? n === 0 : n <= 0)
+            ? `Quantity must be ${type === "adjust" ? "non-zero" : "more than 0"}.`
+            : null;
+    }
+    if (!check(checks)) return;
+    setBusy(true);
     try {
       const today = localDay();
       const body = {
@@ -323,11 +355,16 @@ export function EntryDialog({
             {lines.map((l) => {
               const p = byId.get(l.product);
               return (
-                <div key={l.key} className="flex flex-wrap items-center gap-2">
+                <div key={l.key}>
+                <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={l.product}
-                    onChange={(e) => set(l.key, { product: e.target.value, variant: "" })}
-                    className="w-full min-w-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-sm sm:w-auto sm:flex-1 dark:border-zinc-800 dark:bg-zinc-900"
+                    onChange={(e) => {
+                      set(l.key, { product: e.target.value, variant: "" });
+                      clear(`p${l.key}`);
+                      clear(`v${l.key}`);
+                    }}
+                    className={`w-full min-w-0 rounded-lg border ${stockBorder(errors[`p${l.key}`])} px-2 py-1.5 text-sm sm:w-auto sm:flex-1 dark:bg-zinc-900`}
                   >
                     <option value="">Product…</option>
                     {products.map((x) => (
@@ -339,8 +376,11 @@ export function EntryDialog({
                   {!!p?.variants?.length && (
                     <Select
                       value={l.variant}
-                      onChange={(e) => set(l.key, { variant: e.target.value })}
-                      className="min-w-0 flex-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-sm sm:w-32 sm:flex-none dark:border-zinc-800 dark:bg-zinc-900"
+                      onChange={(e) => {
+                        set(l.key, { variant: e.target.value });
+                        clear(`v${l.key}`);
+                      }}
+                      className={`min-w-0 flex-1 rounded-lg border ${stockBorder(errors[`v${l.key}`])} px-2 py-1.5 text-sm sm:w-32 sm:flex-none dark:bg-zinc-900`}
                     >
                       <option value="">Size…</option>
                       {(p.variants ?? []).map((v) => (
@@ -352,10 +392,15 @@ export function EntryDialog({
                   )}
                   <input
                     value={l.qty}
-                    onChange={(e) => set(l.key, { qty: e.target.value })}
+                    onChange={(e) => {
+                      set(l.key, { qty: asQty(e.target.value, type === "adjust") });
+                      clear(`q${l.key}`);
+                    }}
+                    maxLength={7}
                     inputMode="numeric"
                     placeholder="Qty"
-                    className="w-20 rounded-lg border border-zinc-200 px-2 py-1.5 text-right text-sm dark:border-zinc-800 dark:bg-zinc-900"
+                    aria-invalid={!!errors[`q${l.key}`]}
+                    className={`w-20 rounded-lg border ${stockBorder(errors[`q${l.key}`])} px-2 py-1.5 text-right text-sm dark:bg-zinc-900`}
                   />
                   <button
                     onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls))}
@@ -364,6 +409,10 @@ export function EntryDialog({
                   >
                     <Trash2 size={15} />
                   </button>
+                </div>
+                <FieldError message={errors[`p${l.key}`]} />
+                <FieldError message={errors[`v${l.key}`]} />
+                <FieldError message={errors[`q${l.key}`]} />
                 </div>
               );
             })}
@@ -392,7 +441,12 @@ export function EntryDialog({
               <span className="mb-1 block text-xs text-zinc-500">Note {type === "adjust" ? "(required)" : "(optional)"}</span>
               <input
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => {
+                  setNote(asNote(e.target.value, LIMITS.reason));
+                  clear("note");
+                }}
+                aria-invalid={!!errors.note}
+                maxLength={LIMITS.reason}
                 placeholder={
                   type === "adjust"
                     ? "e.g. 2 bottles damaged in transit"
@@ -400,8 +454,9 @@ export function EntryDialog({
                       ? "e.g. invoice 1452 from the company"
                       : "e.g. for the Gokak visits"
                 }
-                className="w-full rounded-lg border border-zinc-200 px-2 py-1.5 text-sm dark:border-zinc-800 dark:bg-zinc-900"
+                className={`w-full rounded-lg border ${stockBorder(errors.note)} px-2 py-1.5 text-sm dark:bg-zinc-900`}
               />
+              <FieldError message={errors.note} />
             </label>
           </div>
 

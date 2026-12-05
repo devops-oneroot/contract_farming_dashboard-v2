@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Package,
   UserCheck,
   UserPlus,
   Users,
@@ -462,6 +463,26 @@ export function DayDetailModal({
                       <Writing text={written.planOfActionTomorrow} />
                     </Panel>
                   </div>
+
+                  {written.stockInHand || written.stockPhotos?.length ? (
+                    <Panel icon={Package} title="Stock in hand">
+                      <Writing text={written.stockInHand} />
+                      {written.stockPhotos?.length ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {written.stockPhotos.map((u, i) => (
+                            <PhotoThumb
+                              key={u}
+                              url={u}
+                              caption="Stock in hand"
+                              group={written.stockPhotos!.map((url) => ({ url, caption: "Stock in hand" }))}
+                              index={i}
+                              className="h-16 w-16 rounded-lg object-cover ring-1 ring-zinc-200 hover:ring-brand-500 dark:ring-zinc-700"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                    </Panel>
+                  ) : null}
 
                   <Panel icon={Wallet} title="Expenses">
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

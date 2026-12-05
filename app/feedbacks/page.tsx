@@ -107,6 +107,7 @@ export default function FeedbacksPage() {
             <input
               value={query}
               onChange={(e) => filter(setQuery)(e.target.value)}
+              maxLength={100}
               placeholder="Search name, phone or what they said…"
               className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />

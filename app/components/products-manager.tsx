@@ -7,6 +7,12 @@ import { LoadingBlock } from "./loading";
 import { Pagination } from "./pagination";
 import { ScreenFilters } from "./date-range-filter";
 import { usePerm } from "../lib/use-perm";
+import { asDecimal, asNote, asShortText, LIMITS, numberError, textError } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "./field-error";
+
+/** An input's border colour: red while its field has an error. */
+const borderOf = (bad: unknown) => (bad ? "border-red-500" : "border-zinc-300 dark:border-zinc-700");
 
 /**
  * A size row as typed. Strings, so a field can be empty mid-edit without
@@ -60,6 +66,8 @@ export function ProductsManager() {
   const [form, setForm] = useState<FormState>(emptyForm());
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Field messages in red under each field. Size rows are keyed by row: label0, price0…
+  const { errors, check, clear, setErrors } = useFieldErrors<string>();
 
   /**
    * One page from the server, searched there too. A catalogue this screen
@@ -108,12 +116,16 @@ export function ProductsManager() {
     }));
   const addVariant = () =>
     setForm((f) => ({ ...f, variants: [...f.variants, { label: "", price: "" }] }));
-  const removeVariant = (i: number) =>
+  const removeVariant = (i: number) => {
     setForm((f) => ({ ...f, variants: f.variants.filter((_, j) => j !== i) }));
+    // Row keys shift when a size goes; stale messages would land on the wrong row.
+    setErrors({});
+  };
 
   function openNew() {
     setForm(emptyForm());
     setError(null);
+    setErrors({});
     setOpen(true);
   }
 
@@ -131,6 +143,7 @@ export function ProductsManager() {
       preview: p.imageUrl,
     });
     setError(null);
+    setErrors({});
     setOpen(true);
   }
 
@@ -140,25 +153,25 @@ export function ProductsManager() {
   }
 
   async function submit() {
-    if (!form.name.trim()) {
-      setError("Name is required");
-      return;
-    }
-    // Checked here so the row at fault is still on screen, rather than only
-    // when the server refuses it.
-    for (const v of form.variants) {
-      if (!v.label.trim()) {
-        setError('Every size needs a label, e.g. "1 L" or "5 kg".');
-        return;
-      }
-      if (v.price === "" || Number(v.price) < 0 || Number.isNaN(Number(v.price))) {
-        setError(`Give ${v.label.trim()} a price.`);
-        return;
-      }
-    }
+    // Checked here, each under its own field, so the row at fault is still on
+    // screen rather than only when the server refuses it.
+    const checks: Record<string, string | null> = {
+      name: textError(form.name, { label: "the product name" }),
+      price: numberError(form.price, { required: false, allowZero: true, label: "price", max: 10000000 }),
+      unit: textError(form.unit, { required: false, min: 1, label: "the unit" }),
+    };
     const labels = form.variants.map((v) => v.label.trim().toLowerCase());
-    if (new Set(labels).size !== labels.length) {
-      setError("Two sizes have the same label.");
+    form.variants.forEach((v, i) => {
+      checks[`label${i}`] = !v.label.trim()
+        ? 'Every size needs a label, e.g. "1 L" or "5 kg".'
+        : labels.indexOf(labels[i]) !== i
+          ? "Another size already has this label."
+          : null;
+      checks[`price${i}`] =
+        v.price === "" ? "Give this size a price." : numberError(v.price, { allowZero: true, label: "price", max: 10000000 });
+    });
+    if (!check(checks)) {
+      setError(null);
       return;
     }
     setSaving(true);
@@ -217,6 +230,7 @@ export function ProductsManager() {
               aria-label="Search"
               value={query}
               onChange={(e) => search(e.target.value)}
+              maxLength={LIMITS.shortText}
               placeholder="Products…"
               className="filter-control pl-8"
             />
@@ -381,16 +395,23 @@ export function ProductsManager() {
                 <span className="mb-1 block text-zinc-500">Name *</span>
                 <input
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                  onChange={(e) => {
+                    setForm({ ...form, name: asShortText(e.target.value) });
+                    clear("name");
+                  }}
+                  maxLength={LIMITS.shortText}
+                  aria-invalid={!!errors.name}
+                  className={`w-full rounded-lg border ${borderOf(errors.name)} bg-transparent px-3 py-2`}
                 />
+                <FieldError message={errors.name} />
               </label>
 
               <label className="block text-sm">
                 <span className="mb-1 block text-zinc-500">Description</span>
                 <textarea
                   value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  onChange={(e) => setForm({ ...form, description: asNote(e.target.value, LIMITS.note) })}
+                  maxLength={LIMITS.note}
                   rows={2}
                   className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
                 />
@@ -400,20 +421,31 @@ export function ProductsManager() {
                 <label className="block text-sm">
                   <span className="mb-1 block text-zinc-500">Price (₹)</span>
                   <input
-                    type="number"
+                    inputMode="decimal"
                     value={form.price}
-                    onChange={(e) => setForm({ ...form, price: e.target.value })}
-                    className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                    onChange={(e) => {
+                      setForm({ ...form, price: asDecimal(e.target.value, { int: 8, dp: 2 }) });
+                      clear("price");
+                    }}
+                    aria-invalid={!!errors.price}
+                    className={`w-full rounded-lg border ${borderOf(errors.price)} bg-transparent px-3 py-2`}
                   />
+                  <FieldError message={errors.price} />
                 </label>
                 <label className="block text-sm">
                   <span className="mb-1 block text-zinc-500">Unit</span>
                   <input
                     placeholder="per 1 kg"
                     value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                    onChange={(e) => {
+                      setForm({ ...form, unit: asShortText(e.target.value, 30) });
+                      clear("unit");
+                    }}
+                    maxLength={30}
+                    aria-invalid={!!errors.unit}
+                    className={`w-full rounded-lg border ${borderOf(errors.unit)} bg-transparent px-3 py-2`}
                   />
+                  <FieldError message={errors.unit} />
                 </label>
               </div>
 
@@ -440,24 +472,33 @@ export function ProductsManager() {
                 ) : (
                   <div className="space-y-2">
                     {form.variants.map((v, i) => (
-                      <div key={v._id ?? `new-${i}`} className="flex items-center gap-2">
+                      <div key={v._id ?? `new-${i}`}>
+                      <div className="flex items-center gap-2">
                         <input
                           placeholder="1 L"
                           value={v.label}
-                          onChange={(e) => setVariant(i, { label: e.target.value })}
-                          className="w-full min-w-0 flex-1 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+                          onChange={(e) => {
+                            setVariant(i, { label: asShortText(e.target.value, 30) });
+                            clear(`label${i}`);
+                          }}
+                          maxLength={30}
+                          aria-invalid={!!errors[`label${i}`]}
+                          className={`w-full min-w-0 flex-1 rounded-lg border ${borderOf(errors[`label${i}`])} bg-transparent px-3 py-2`}
                         />
                         <div className="relative w-28 shrink-0 sm:w-36">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">
                             ₹
                           </span>
                           <input
-                            type="number"
-                            min={0}
+                            inputMode="decimal"
                             placeholder="0"
                             value={v.price}
-                            onChange={(e) => setVariant(i, { price: e.target.value })}
-                            className="w-full rounded-lg border border-zinc-300 bg-transparent py-2 pl-7 pr-3 dark:border-zinc-700"
+                            onChange={(e) => {
+                              setVariant(i, { price: asDecimal(e.target.value, { int: 8, dp: 2 }) });
+                              clear(`price${i}`);
+                            }}
+                            aria-invalid={!!errors[`price${i}`]}
+                            className={`w-full rounded-lg border ${borderOf(errors[`price${i}`])} bg-transparent py-2 pl-7 pr-3`}
                           />
                         </div>
                         <button
@@ -468,6 +509,9 @@ export function ProductsManager() {
                         >
                           <Trash2 size={15} />
                         </button>
+                      </div>
+                      <FieldError message={errors[`label${i}`] ?? errors[`price${i}`]} />
+                      {errors[`label${i}`] && errors[`price${i}`] ? <FieldError message={errors[`price${i}`]} /> : null}
                       </div>
                     ))}
                     <p className="text-xs text-zinc-400">

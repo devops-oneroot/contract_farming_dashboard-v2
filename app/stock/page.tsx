@@ -488,6 +488,7 @@ function StockPortal() {
                 <input
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
+                  maxLength={60}
                   placeholder="Search product"
                   aria-label="Search product"
                   className="filter-control pl-8"
@@ -793,6 +794,7 @@ function StockPortal() {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  maxLength={60}
                   placeholder="Search name, mobile, region"
                   aria-label="Search"
                   className="filter-control pl-8"

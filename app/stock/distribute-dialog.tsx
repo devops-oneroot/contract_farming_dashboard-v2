@@ -5,6 +5,9 @@ import { Plus, Trash2, X } from "lucide-react";
 
 import { api, type Product, type StoreLine } from "../lib/api";
 import { Select } from "../components/ui";
+import { asInteger, asNote, LIMITS } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
 
 type DistItem = { key: number; product: string; variant: string; qty: string };
 type DistRow = { key: number; staff: string; items: DistItem[] };
@@ -36,6 +39,9 @@ export function DistributeDialog({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Field messages in red under each field: s<row> for the salesperson,
+  // v<row>_<item> / q<row>_<item> for a product line's size and quantity.
+  const { errors, check, clear } = useFieldErrors<string>();
 
   useEffect(() => {
     api
@@ -80,8 +86,29 @@ export function DistributeDialog({
     );
 
   const save = async () => {
-    setBusy(true);
     setError(null);
+    const overKeys = new Set(over.map(([k]) => k));
+    const checks: Record<string, string | null> = {};
+    for (const r of rows) {
+      const products = r.items.filter((i) => i.product);
+      if (products.length && !r.staff) {
+        const what = byId.get(products[0].product)?.name ?? "these products";
+        checks[`s${r.key}`] = `Choose who gets ${what}.`;
+      }
+      for (const i of products) {
+        const p = byId.get(i.product);
+        const id = `${r.key}_${i.key}`;
+        checks[`v${id}`] = (p?.variants ?? []).length && !i.variant ? "Choose a size." : null;
+        const k = lineKey(i.product, i.variant);
+        checks[`q${id}`] = !(Number(i.qty) > 0)
+          ? "Enter a quantity of 1 or more."
+          : overKeys.has(k)
+            ? `More than the Warehouse holds (${inStore.get(k) ?? 0} left).`
+            : null;
+      }
+    }
+    if (!check(checks)) return;
+    setBusy(true);
     try {
       const allocations = rows
         .filter((r) => r.staff)
@@ -123,7 +150,10 @@ export function DistributeDialog({
                 </span>
                 <Select
                   value={r.staff}
-                  onChange={(e) => setRow(r.key, { staff: e.target.value })}
+                  onChange={(e) => {
+                    setRow(r.key, { staff: e.target.value });
+                    clear(`s${r.key}`);
+                  }}
                   aria-label="Salesperson"
                   className="min-w-0 flex-1"
                 >
@@ -146,16 +176,26 @@ export function DistributeDialog({
                   </button>
                 )}
               </div>
+              {errors[`s${r.key}`] && (
+                <div className="-mt-1 mb-2 sm:pl-8">
+                  <FieldError message={errors[`s${r.key}`]} />
+                </div>
+              )}
 
               <div className="space-y-2 sm:pl-8">
                 {r.items.map((it) => {
                   const p = byId.get(it.product);
                   const left = it.product ? inStore.get(lineKey(it.product, it.variant)) : undefined;
                   return (
-                    <div key={it.key} className="flex flex-wrap items-center gap-2">
+                    <div key={it.key}>
+                    <div className="flex flex-wrap items-center gap-2">
                       <Select
                         value={it.product}
-                        onChange={(e) => setItem(r.key, it.key, { product: e.target.value, variant: "" })}
+                        onChange={(e) => {
+                          setItem(r.key, it.key, { product: e.target.value, variant: "" });
+                          clear(`v${r.key}_${it.key}`);
+                          clear(`q${r.key}_${it.key}`);
+                        }}
                         aria-label="Product"
                         className="min-w-0 flex-1 sm:min-w-56"
                       >
@@ -169,7 +209,11 @@ export function DistributeDialog({
                       {!!p?.variants?.length && (
                         <Select
                           value={it.variant}
-                          onChange={(e) => setItem(r.key, it.key, { variant: e.target.value })}
+                          onChange={(e) => {
+                            setItem(r.key, it.key, { variant: e.target.value });
+                            clear(`v${r.key}_${it.key}`);
+                            clear(`q${r.key}_${it.key}`);
+                          }}
                           aria-label="Size"
                           className="w-32"
                         >
@@ -183,11 +227,16 @@ export function DistributeDialog({
                       )}
                       <input
                         value={it.qty}
-                        onChange={(e) => setItem(r.key, it.key, { qty: e.target.value.replace(/[^0-9]/g, "") })}
+                        onChange={(e) => {
+                          setItem(r.key, it.key, { qty: asInteger(e.target.value, 6) });
+                          clear(`q${r.key}_${it.key}`);
+                        }}
+                        maxLength={6}
                         inputMode="numeric"
                         placeholder="Qty"
                         aria-label="Quantity"
-                        className="filter-control w-20 text-right"
+                        aria-invalid={!!errors[`q${r.key}_${it.key}`]}
+                        className={`filter-control w-20 text-right ${errors[`q${r.key}_${it.key}`] ? "border-red-500!" : ""}`}
                       />
                       {counted && left !== undefined && <span className="text-xs text-zinc-500">{left} in Warehouse</span>}
                       <button
@@ -199,6 +248,9 @@ export function DistributeDialog({
                       >
                         <Trash2 size={14} />
                       </button>
+                    </div>
+                    <FieldError message={errors[`v${r.key}_${it.key}`]} />
+                    <FieldError message={errors[`q${r.key}_${it.key}`]} />
                     </div>
                   );
                 })}
@@ -255,7 +307,8 @@ export function DistributeDialog({
             <span className="mb-1 block text-xs text-zinc-500">Note (optional)</span>
             <input
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => setNote(asNote(e.target.value, LIMITS.reason))}
+              maxLength={LIMITS.reason}
               placeholder="e.g. Week 46 allocation"
               className="filter-control"
             />

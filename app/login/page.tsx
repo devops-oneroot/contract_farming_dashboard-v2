@@ -6,6 +6,9 @@ import { Sprout, Users, BarChart3 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button, Field, Input } from "../components/ui";
+import { asMobile, MOBILE_DIGITS } from "../lib/validation";
+import { useFieldErrors } from "../lib/use-field-errors";
+import { FieldError } from "../components/field-error";
 
 const HIGHLIGHTS = [
   { icon: Users, text: "Farmers, FPOs and agronomists in one place" },
@@ -19,16 +22,30 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { errors, check, clear, set } = useFieldErrors<"mobile" | "password">();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    // Exactly ten digits. The 6-9 first-digit rule is applied when accounts are
+    // created, not here, so an admin saved before that rule can still sign in.
+    const ok = check({
+      mobile:
+        mobile.length !== MOBILE_DIGITS &&
+        (mobile ? `Mobile number must be exactly ${MOBILE_DIGITS} digits (${mobile.length} entered)` : "Enter your mobile number"),
+      password: !password && "Enter your password",
+    });
+    if (!ok) return;
+    setBusy(true);
     try {
       await login(mobile.trim(), password);
       // AuthGate redirects to "/" once admin is set.
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed");
+      const msg = err instanceof Error ? err.message : "Sign in failed";
+      // A reply about one field goes under that field; anything else stays a form-level message.
+      if (/password/i.test(msg)) set("password", msg);
+      else if (/mobile|number|registered|not found/i.test(msg)) set("mobile", msg);
+      else setError(msg);
       setBusy(false);
     }
   }
@@ -97,20 +114,34 @@ export default function LoginPage() {
             <Field label="Mobile number">
               <Input
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
+                onChange={(e) => {
+                  setMobile(asMobile(e.target.value));
+                  clear("mobile");
+                }}
+                maxLength={MOBILE_DIGITS}
                 inputMode="numeric"
                 autoComplete="username"
                 placeholder="9999999999"
+                aria-invalid={!!errors.mobile}
+                className={errors.mobile ? "border-red-500!" : undefined}
               />
+              <FieldError message={errors.mobile} />
             </Field>
             <Field label="Password">
               <Input
                 isPassword
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  clear("password");
+                }}
+                maxLength={64}
                 autoComplete="current-password"
                 placeholder="••••••••"
+                aria-invalid={!!errors.password}
+                className={errors.password ? "border-red-500!" : undefined}
               />
+              <FieldError message={errors.password} />
             </Field>
           </div>
 

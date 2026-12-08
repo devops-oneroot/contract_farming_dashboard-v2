@@ -8,6 +8,7 @@ import { AudioPlayer } from "../components/audio-player";
 import { Pagination, usePaged } from "../components/pagination";
 import { inDateRange } from "../components/date-range-filter";
 import { useDateRange } from "../lib/date-range";
+import { useRowLink } from "../components/row-link";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 
@@ -37,6 +38,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default function CallsPage() {
+  const rowLink = useRowLink();
   const [allLogs, setLogs] = useState<CallLog[]>([]);
   // The shared date range from the bar under the top bar, applied here: the
   // list is loaded whole.
@@ -81,7 +83,7 @@ export default function CallsPage() {
             </thead>
             <tbody>
               {pageItems.map((l) => (
-                <tr key={l._id}>
+                <tr key={l._id} {...rowLink(l.farmer && `/farmers/${l.farmer}`)}>
                   <td>
                     <div className="flex items-center gap-2">
                       <PhoneOutgoing size={15} className="shrink-0 text-brand-600" />

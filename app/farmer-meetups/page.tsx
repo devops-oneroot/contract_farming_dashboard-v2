@@ -7,6 +7,7 @@ import { api, type FarmerMeetup, type MeetupFarmer } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { DateInput, Dropdown } from "../components/ui";
 import { LocationField, PointsOrParagraph } from "./meetup-fields";
 import { TouchPoints } from "../components/touch-points";
@@ -433,6 +434,7 @@ function MeetupDialog({
 
 /** Others → Farmer Meetup: every meetup, newest first, and a way to add one. */
 export default function FarmerMeetupsPage() {
+  const rowLink = useRowLink();
   const { admin } = useAuth();
   const canAdd = canDo(admin, "farmer_meetups", "add");
   const [search, setSearch] = useState("");
@@ -568,7 +570,7 @@ export default function FarmerMeetupsPage() {
               </tr>
             ) : (
               pageItems.map((m) => (
-                <tr key={m._id} className="align-top">
+                <tr key={m._id} {...rowLink(() => setFarmersOf(m), "align-top")}>
                   <td className="px-3 py-2 font-medium">{m.name}</td>
                   <td className="whitespace-nowrap px-3 py-2">
                     {m.meetupDate ? (

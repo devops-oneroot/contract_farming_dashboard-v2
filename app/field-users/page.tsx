@@ -13,6 +13,7 @@ import {
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { LoadingOverlay } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { Pagination } from "../components/pagination";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
@@ -83,6 +84,7 @@ const place = (u: FieldUser) =>
  * the Deleted view. Dashboard accounts are on Management > Users instead.
  */
 export default function FieldUsersPage() {
+  const rowLink = useRowLink();
   const { admin } = useAuth();
   const mayAdd = canDo(admin, "field_users", "add");
   const mayEdit = canDo(admin, "field_users", "edit");
@@ -313,7 +315,7 @@ export default function FieldUsersPage() {
               {users.map((u) => {
                 const info = ROLE_INFO[u.role];
                 return (
-                  <tr key={u._id}>
+                  <tr key={u._id} {...rowLink(status === "live" && mayEdit && (() => setDialog(u)))}>
                     <td className="font-medium">
                       {u.name}
                       {/* What the hidden columns would say, under the name on small screens. */}

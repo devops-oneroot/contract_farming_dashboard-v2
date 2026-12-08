@@ -8,6 +8,7 @@ import { ScreenFilters } from "../components/date-range-filter";
 import { LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { Select } from "../components/ui";
+import { useRowLink } from "../components/row-link";
 
 const PAGE_SIZE = 20;
 
@@ -46,6 +47,7 @@ function fmtLength(sec: number) {
  * Quick actions, newest first - who recorded it, why, the farmer and the audio.
  */
 export default function RecordingsPage() {
+  const rowLink = useRowLink();
   const [items, setItems] = useState<FieldRecording[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -196,7 +198,7 @@ export default function RecordingsPage() {
               {items.map((r) => {
                 const when = fmtWhen(r.audioAt);
                 return (
-                  <tr key={r._id}>
+                  <tr key={r._id} {...rowLink(r.farmer && `/farmers/${r.farmer._id}`)}>
                     <td>
                       <div className="font-medium">{r.user?.name ?? <span className="text-zinc-400">Unknown</span>}</div>
                       {r.user?.mobile && <div className="text-xs text-zinc-500 tabular-nums">{r.user.mobile}</div>}

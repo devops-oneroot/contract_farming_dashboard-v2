@@ -25,6 +25,7 @@ import { api, DayAttendance, DayReport, DayReportRow } from "../lib/api";
 import { AttendanceChip, fmtClock, hm, PresenceBadge, presenceOf } from "./attendance-status";
 import { Loader } from "./loading";
 import { PhotoThumb } from "./lightbox";
+import { useRowLink } from "./row-link";
 
 const money = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 
@@ -302,6 +303,7 @@ export function DayDetailModal({
   date?: string;
   onClose: () => void;
 }) {
+  const rowLink = useRowLink();
   const [data, setData] = useState<DayReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -538,7 +540,15 @@ export function DayDetailModal({
                           </thead>
                           <tbody>
                             {rows.map((r, i) => (
-                              <tr key={`${r.id}-${i}`} className="[&>td]:align-top">
+                              // Farmer sections carry the farmer's id: the row opens
+                              // their page. Visit and sale rows carry their own id.
+                              <tr
+                                key={`${r.id}-${i}`}
+                                {...rowLink(
+                                  (s.key === "onboarded" || s.key === "metExisting") && r.id && `/farmers/${r.id}`,
+                                  "[&>td]:align-top"
+                                )}
+                              >
                                 {s.cols.map((c) => (
                                   <td
                                     key={c.title}

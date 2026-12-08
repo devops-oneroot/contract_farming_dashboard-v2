@@ -183,9 +183,9 @@ export function CropCatalogManager() {
           </div>
         </div>
         {loaded && (
-          <div className="filter-field w-fit">
+          <div className="filter-field w-fit chips">
             <span className="filter-label">Schedule</span>
-            <div className="flex min-h-9 flex-wrap items-center gap-2 text-xs">
+            <div className="chip-row flex min-h-9 items-center gap-1.5 text-xs">
               {(
                 [
                   ["all", `All · ${crops.length}`],
@@ -197,10 +197,10 @@ export function CropCatalogManager() {
                   key={v}
                   onClick={() => setShow(v)}
                   aria-pressed={show === v}
-                  className={`whitespace-nowrap rounded-full px-3 py-1.5 font-medium transition ${
+                  className={`whitespace-nowrap rounded-full px-3 py-1 font-medium transition ${
                     show === v
-                      ? "bg-brand-500 text-white shadow-sm"
-                      : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                      ? "bg-brand-500 text-white"
+                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300"
                   }`}
                 >
                   {label}

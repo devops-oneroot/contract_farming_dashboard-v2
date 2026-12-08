@@ -75,9 +75,9 @@ export default function DiseaseReportsPage() {
       {/* Waiting / answered, on the second line of the bar under the top bar
           beside the dates; the bar's one Clear filter calls onClear. */}
       <ScreenFilters onClear={filter ? () => setFilter("") : undefined}>
-        <div className="filter-field w-fit">
+        <div className="filter-field w-fit chips">
           <span className="filter-label">Status</span>
-          <div className="flex items-center gap-1.5">
+          <div className="chip-row flex min-h-9 items-center gap-1.5">
             {[
               { key: "" as const, label: "All" },
               { key: "open" as const, label: "Waiting" },
@@ -88,10 +88,10 @@ export default function DiseaseReportsPage() {
                 type="button"
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
-                className={`h-9 whitespace-nowrap rounded-lg px-3 text-sm font-medium ${
+                className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition ${
                   filter === f.key
                     ? "bg-brand-500 text-white"
-                    : "border border-zinc-300 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                    : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300"
                 }`}
               >
                 {f.label}

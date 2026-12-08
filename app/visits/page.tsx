@@ -13,6 +13,7 @@ import { FarmerHistory, FarmerVisits, type HistoryFarmer } from "./farmer-visits
 import { VisitMapPopup } from "./visit-map";
 import { AgronomistVisits } from "./agronomist-visits";
 import { LoadingBlock } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { Pagination, usePaged } from "../components/pagination";
 import { usePerm } from "../lib/use-perm";
 import { useDateRange } from "../lib/date-range";
@@ -100,6 +101,7 @@ const OWED: Record<Owed, { label: string; className: string }> = {
 };
 
 export default function VisitsPage() {
+  const rowLink = useRowLink();
   // Setting the next visit writes to the farmer, so it is a farmers edit.
   const farmerPerm = usePerm("farmers");
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -281,7 +283,7 @@ export default function VisitsPage() {
                 const due =
                   state === "skipped" ? null : v.farmer?.nextFollowUpAt || v.farmer?.visitDate;
                 return (
-                  <tr key={v._id} className="[&>td]:align-top">
+                  <tr key={v._id} {...rowLink(v.farmer && (() => setHistoryOf(v.farmer)), "[&>td]:align-top")}>
                     <td>
                       <div className="font-medium">{v.agronomist?.name ?? "—"}</div>
                       {v.agronomist?.mobile ? (

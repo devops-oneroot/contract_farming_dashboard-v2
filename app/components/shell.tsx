@@ -76,6 +76,7 @@ const NAV_GROUPS: {
       { href: "/feedbacks", label: "Feedbacks", icon: MessageSquareHeart },
       { href: "/tele-calls", label: "Calls", icon: PhoneCall },
       { href: "/meetup-farmers", label: "Meetup Farmers", icon: UsersRound },
+      { href: "/enquiries", label: "Enquiries", icon: MessageSquareText },
     ],
   },
   {
@@ -83,7 +84,6 @@ const NAV_GROUPS: {
     icon: Users,
     items: [
       { href: "/farmers", label: "Farmers", icon: Users },
-      { href: "/enquiries", label: "Enquiries", icon: MessageSquareText },
       { href: "/fpos", label: "FPOs", icon: Building2 },
       { href: "/agronomists", label: "Agronomists", icon: UserCog },
       { href: "/land", label: "Land Under Cultivation", icon: Wheat },

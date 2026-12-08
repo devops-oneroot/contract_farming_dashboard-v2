@@ -10,6 +10,7 @@ import { PlaceFilters } from "../components/place-filter";
 import { LoadingOverlay } from "../components/loading";
 import { AudioPlayer } from "../components/audio-player";
 import { Pagination } from "../components/pagination";
+import { EnquiryFollowUpDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import {
   CallStatusPill,
   OutcomePill,
@@ -59,6 +60,8 @@ export default function TeleCallsPage() {
   const [place, setPlace] = useState<PlaceFilter>({});
   const [reloadKey, setReloadKey] = useState(0);
   const [open, setOpen] = useState<TeleCall | null>(null);
+  /** An enquiry follow-up opened from the Follow-up tab. */
+  const [openEnquiry, setOpenEnquiry] = useState<TeleCall | null>(null);
   // Date filter (IST days) from the bar under the top bar, sent to the server
   // with the rest.
   const { from, to } = useDateRange();
@@ -207,6 +210,49 @@ export default function TeleCallsPage() {
               )}
               {rows.map((c) => {
                 const due = dueOf(c.followUpAt);
+                // A farmer's enquiry at Follow-up, listed with the calls for every telecaller.
+                if (c.kind === "enquiry") {
+                  return (
+                    <tr key={c._id} onClick={() => setOpenEnquiry(c)} className="cursor-pointer bg-amber-50/40 dark:bg-amber-950/10">
+                      <td>
+                        <div className="flex items-center gap-1.5 font-medium">
+                          {c.leadName || "-"}
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Enquiry
+                          </span>
+                        </div>
+                        <div className="text-xs text-zinc-500">
+                          {c.toPhone}
+                          {c.village ? ` · ${c.village}` : ""}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <div>{fmtWhen(c.followUpAt)}</div>
+                        {due && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${due.cls}`}>{due.label}</span>}
+                      </td>
+                      <td colSpan={2}>
+                        <div className="flex max-w-xs flex-wrap gap-1">
+                          {(c.departments ?? []).map((d) => (
+                            <span key={d} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
+                              {d}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td>
+                        <EnquiryStatusPill status="follow_up" />
+                      </td>
+                      <td className="text-xs text-zinc-400">-</td>
+                      <td className="text-xs text-zinc-400">-</td>
+                      <td className="max-w-xs">
+                        <span className="line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">{c.followUpNote || "-"}</span>
+                      </td>
+                      <td className="whitespace-nowrap text-xs text-zinc-500">
+                        {c.telecallerName ? `Asked by ${c.telecallerName}` : "-"}
+                      </td>
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={c._id} onClick={() => setOpen(c)} className="cursor-pointer">
                     <td>
@@ -272,6 +318,14 @@ export default function TeleCallsPage() {
         <TeleCallDialog
           call={open}
           onClose={() => setOpen(null)}
+          onSaved={() => setReloadKey((k) => k + 1)}
+        />
+      )}
+
+      {openEnquiry && (
+        <EnquiryFollowUpDialog
+          item={openEnquiry}
+          onClose={() => setOpenEnquiry(null)}
           onSaved={() => setReloadKey((k) => k + 1)}
         />
       )}

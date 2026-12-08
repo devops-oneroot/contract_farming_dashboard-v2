@@ -1,9 +1,32 @@
 "use client";
 
-import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ArrowLeft, Phone, MapPin, Sprout, ShoppingCart, UserCog, Map as MapIcon, Camera, ClipboardCheck, Pencil, Plus, Trash2, X, Mic, CalendarClock, Ban } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  Ban,
+  CalendarClock,
+  Camera,
+  ClipboardCheck,
+  Footprints,
+  Home,
+  IndianRupee,
+  Map as MapIcon,
+  MapPin,
+  Mic,
+  Navigation,
+  Pencil,
+  Phone,
+  Plus,
+  Receipt,
+  Ruler,
+  ShoppingCart,
+  Sprout,
+  Trash2,
+  UserCog,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   api,
   CatalogCrop,
@@ -13,8 +36,13 @@ import {
   PackageOfPractices,
   Person,
   Product,
+  ProductSale,
+  Visit,
 } from "../../lib/api";
 import { AudioPlayer } from "../../components/audio-player";
+import { useRowLink } from "../../components/row-link";
+import { listUrl } from "../../lib/list-memory";
+import { fmtDay, money, SaleDetailDialog } from "../../components/sale-detail-dialog";
 import { PhotoThumb } from "../../components/lightbox";
 import { LoadingBlock } from "../../components/loading";
 import { Select } from "../../components/ui";
@@ -50,11 +78,21 @@ function geofenceMapHtml(points: { latitude: number; longitude: number }[]) {
 <body><div id="map"></div><script>
   var pts = ${JSON.stringify(points)};
   var map = L.map('map');
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20}).addTo(map);
+  // Esri's imagery stops around zoom 17 over rural India; past that it serves
+  // "Map data not yet available" tiles. So real tiles are fetched only up to
+  // 17 (maxNativeZoom), and zooming in further enlarges those instead.
+  var IMAGERY_MAX = 17;
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:IMAGERY_MAX,maxZoom:20}).addTo(map);
   var latlngs = pts.map(function(p){return [p.latitude, p.longitude];});
   var poly = L.polygon(latlngs,{color:'#2e9e5b',weight:3,fillColor:'#2e9e5b',fillOpacity:0.25}).addTo(map);
   latlngs.forEach(function(ll){ L.circleMarker(ll,{radius:5,color:'#fff',weight:2,fillColor:'#2e9e5b',fillOpacity:1}).addTo(map); });
-  map.fitBounds(poly.getBounds(),{padding:[24,24]});
+  // A small farm fits at zoom 19-20, where there is no imagery: never open
+  // closer than the imagery goes. Refit once the frame has its real size - it
+  // can still be laying out when this runs.
+  function fit(){ map.invalidateSize(); map.fitBounds(poly.getBounds(),{padding:[24,24],maxZoom:IMAGERY_MAX}); }
+  fit();
+  window.addEventListener('load', fit);
+  window.addEventListener('resize', fit);
 </script></body></html>`;
 }
 
@@ -126,9 +164,93 @@ function stageInfo(pop: PackageOfPractices | undefined, dayN: number | null) {
   return { stage, stepNo, total, pct: Math.min(100, Math.round((dayN / pop.durationDays) * 100)) };
 }
 
+/** "Pradeep R" -> "PR", "Teja" -> "TE". */
+function initials(name?: string) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+type DetailTab = "crops" | "visits" | "purchases" | "verifications" | "photos";
+
+/** A headline figure, sized for the profile panel: icon, label, value, one line of context. */
+function StatCard({ icon: Icon, label, value, sub }: { icon: LucideIcon; label: string; value: string; sub?: string }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-zinc-50 p-2.5 dark:bg-zinc-900">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+        <Icon size={13} className="shrink-0 text-brand-600 dark:text-brand-400" />
+        {label}
+      </div>
+      <div className="mt-1 truncate text-lg font-bold leading-tight tabular-nums">{value}</div>
+      {sub ? (
+        <div className="truncate text-[11px] text-zinc-500" title={sub}>
+          {sub}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A sidebar panel. `flush` lets a map run edge to edge under the title. */
+function SideCard({
+  icon: Icon,
+  title,
+  extra,
+  flush,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  extra?: string;
+  flush?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <h3 className="flex items-center gap-2 border-b border-zinc-100 px-4 py-2.5 text-sm font-semibold dark:border-zinc-800">
+        <Icon size={16} className="text-brand-600" /> {title}
+        {extra ? <span className="ml-auto text-xs font-normal text-zinc-500">{extra}</span> : null}
+      </h3>
+      <div className={flush ? "" : "p-4"}>{children}</div>
+    </section>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+      <dt className="shrink-0 text-zinc-500">{label}</dt>
+      <dd className={`min-w-0 break-words text-right font-medium ${value ? "" : "font-normal text-zinc-400"}`}>
+        {value || "Not recorded"}
+      </dd>
+    </div>
+  );
+}
+
+function EmptyState({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950">
+      <Icon size={24} className="text-zinc-300 dark:text-zinc-600" />
+      <div className="max-w-sm">{children}</div>
+    </div>
+  );
+}
+
 export default function FarmerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const perm = usePerm("farmers");
+  const router = useRouter();
+  const rowLink = useRowLink();
+
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [sales, setSales] = useState<ProductSale[]>([]);
+  const [tab, setTab] = useState<DetailTab>("crops");
+  const [openSale, setOpenSale] = useState<ProductSale | null>(null);
+  const closeSale = useCallback(() => setOpenSale(null), []);
+
+  /** Back to the farmers list as it was left - its filters and page - or its start. */
+  const backToList = () => router.push(listUrl("farmers", "/farmers"));
 
   const [farmer, setFarmer] = useState<Person | null>(null);
   const [crops, setCrops] = useState<Crop[]>([]);
@@ -164,6 +286,16 @@ export default function FarmerDetailPage() {
           api.listProducts().catch(() => []),
         ]);
         api.listCropCatalog().then(setCatalog).catch(() => {});
+        // History tabs: loaded alongside, and an empty list if either fails -
+        // the page still shows everything else.
+        api
+          .listVisits({ farmer: id })
+          .then((v) => setVisits([...v].sort((a, b) => +new Date(b.visitedAt) - +new Date(a.visitedAt))))
+          .catch(() => {});
+        api
+          .listProductSales({ farmerId: id })
+          .then((s) => setSales([...s].sort((a, b) => +new Date(b.soldAt) - +new Date(a.soldAt))))
+          .catch(() => {});
         setFarmer(user);
         setCrops(cropList);
         setOrders(orderList);
@@ -308,95 +440,212 @@ export default function FarmerDetailPage() {
     )
     .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
 
+  // ---- Headline figures ----
+  const addr = farmer.farmAddress ?? {};
+  const place = [addr.village, addr.taluk, addr.district].filter(Boolean).join(", ");
+  // Land is the crops' recorded area; a crop's quantity is acres unless it says otherwise.
+  const acres = crops.reduce(
+    (n, c) => n + (c.quantity && (!c.unit || /acre/i.test(c.unit)) ? c.quantity : 0),
+    0
+  );
+  const salesTotal = sales.reduce((n, s) => n + (s.total ?? 0), 0);
+  const lastVisit = farmer.lastVisitedAt ?? visits[0]?.visitedAt ?? null;
+  const followUp = farmer.nextFollowUpAt ? new Date(farmer.nextFollowUpAt) : null;
+  const followUpOverdue = (() => {
+    if (!followUp) return false;
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+    return followUp.getTime() < endOfToday.getTime() - DAY_MS;
+  })();
+  const contract = crops.some((c) => c.farmingType !== "regular");
+  const mapsUrl = hasLoc
+    ? `https://www.google.com/maps?q=${farmer.location.latitude},${farmer.location.longitude}`
+    : geofence.length
+      ? `https://www.google.com/maps?q=${geofence[0].latitude},${geofence[0].longitude}`
+      : null;
+
+  const TABS: { value: DetailTab; label: string; count: number }[] = [
+    { value: "crops", label: "Crops", count: crops.length },
+    { value: "visits", label: "Visits", count: visits.length },
+    { value: "purchases", label: "Purchases", count: sales.length + orders.length },
+    { value: "verifications", label: "Verifications", count: verifications.length },
+    { value: "photos", label: "Photos", count: productPhotos.length },
+  ];
+
   return (
-    <div className="space-y-6">
-      <Link href="/farmers" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-brand-600">
-        <ArrowLeft size={16} /> Back to farmers
-      </Link>
-
-      {/* Identity */}
-      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xl font-semibold text-white">
-          {farmer.name?.charAt(0)?.toUpperCase() ?? "?"}
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="break-words text-xl font-semibold">{farmer.name}</h1>
-          <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm text-zinc-500">
-            <a href={`tel:${farmer.mobile}`} className="flex items-center gap-1.5 hover:text-brand-600">
-              <Phone size={14} /> {farmer.mobile}
-            </a>
-            <span className="flex items-center gap-1.5">
-              <MapPin size={14} />{" "}
-              {hasLoc
-                ? `${farmer.location.latitude!.toFixed(4)}, ${farmer.location.longitude!.toFixed(4)}`
-                : "Location not set"}
-            </span>
-            <span>Registered {fmtDate(farmer.createdAt)}</span>
+    // Two screen-tall panels side by side, each scrolling on its own, so a
+    // long side never leaves the other with an empty column below it. They
+    // stack (and the page scrolls) below lg.
+    <div className="grid gap-3 lg:h-[calc(100dvh-7.5rem)] lg:min-h-[34rem] lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+      {/* ---- Left: the farmer ---- */}
+      <aside className="scroll-thin min-h-0 min-w-0 space-y-3 lg:overflow-y-auto lg:pr-1">
+        {/* Who this farmer is: back, identity, actions and the headline figures. */}
+        <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={backToList}
+              className="-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-brand-700 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-brand-300"
+            >
+              <ArrowLeft size={16} /> Back to farmers
+            </button>
+            {perm.edit && (
+              <button
+                onClick={openEdit}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+              >
+                <Pencil size={13} /> Edit
+              </button>
+            )}
           </div>
-        </div>
-        {perm.edit && (
-          <button
-            onClick={openEdit}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <Pencil size={15} /> Edit details
-          </button>
-        )}
-      </div>
 
-      {/* Agronomist assignment */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex min-w-0 items-center gap-2">
-          <UserCog size={18} className="shrink-0 text-brand-600" />
-          <div className="min-w-0">
-            <div className="text-sm font-medium">Assigned agronomist</div>
-            <div className="text-sm text-zinc-500">
-              {farmer.agronomist ? `${farmer.agronomist.name} · ${farmer.agronomist.mobile}` : "Not assigned"}
+          <div className="mt-3 flex items-center gap-3">
+            {farmer.photoUrl ? (
+              <PhotoThumb
+                url={farmer.photoUrl}
+                caption={farmer.name}
+                alt={farmer.name}
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-brand-100 dark:ring-brand-950"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-xl font-bold text-white">
+                {initials(farmer.name)}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-xl font-bold tracking-tight" title={farmer.name}>
+                {farmer.name}
+              </h1>
+              <div className="mt-0.5 flex items-center gap-1 text-sm text-zinc-500">
+                <MapPin size={13} className="shrink-0" />
+                <span className="truncate" title={place}>
+                  {place || "Village not recorded"}
+                </span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {crops.length > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      contract
+                        ? "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300"
+                        : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    }`}
+                  >
+                    {contract ? "Contract farming" : "Regular farming"}
+                  </span>
+                )}
+                {followUpOverdue && (
+                  <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-300">
+                    Follow-up overdue
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-        {perm.edit && (
-          <Select
-            value={farmer.agronomist?._id ?? ""}
-            disabled={savingAgro}
-            onChange={(e) => onAssign(e.target.value)}
-            className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm disabled:opacity-60 sm:w-auto dark:border-zinc-700"
-          >
-            <option value="" className="dark:bg-zinc-900">
-              — Unassigned —
-            </option>
-            {agronomists.map((a) => (
-              <option key={a._id} value={a._id} className="dark:bg-zinc-900">
-                {a.name} ({a.mobile})
-              </option>
-            ))}
-          </Select>
-        )}
-      </div>
 
-      {/*
-        What the field decided about this farmer. Shown here because the
-        dashboard's own view of a farmer is otherwise silent on it: an admin
-        looking at a row has no way of telling whether nobody has visited or
-        somebody visited and judged nothing was needed.
-      */}
-      {farmer?.nextFollowUpAt || farmer?.skippedAt ? (
-        <section>
-          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-            <CalendarClock size={18} className="text-brand-600" /> Follow-up
-          </h2>
-          <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-            {farmer.nextFollowUpAt ? (
-              (() => {
-                const due = new Date(farmer.nextFollowUpAt);
-                const endOfToday = new Date();
-                endOfToday.setHours(23, 59, 59, 999);
-                const overdue = due.getTime() < endOfToday.getTime() - 86_400_000;
-                return (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <a
+              href={`tel:${farmer.mobile}`}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-600"
+            >
+              <Phone size={15} /> Call
+            </a>
+            {mapsUrl ? (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+              >
+                <Navigation size={15} /> Directions
+              </a>
+            ) : (
+              <span className="inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-400 dark:border-zinc-800">
+                <Navigation size={15} /> No location
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <StatCard
+              icon={Sprout}
+              label="Crops"
+              value={String(crops.length)}
+              sub={crops.length ? [...new Set(crops.map((c) => c.name))].join(", ") : "None added"}
+            />
+            <StatCard
+              icon={Ruler}
+              label="Land"
+              value={acres ? `${+acres.toFixed(2)} ac` : "—"}
+              sub={acres ? "Across all crops" : "No area recorded"}
+            />
+            <StatCard
+              icon={Footprints}
+              label="Visits"
+              value={String(visits.length)}
+              sub={lastVisit ? `Last ${fmtDate(lastVisit)}` : "Never visited"}
+            />
+            <StatCard
+              icon={IndianRupee}
+              label="Purchases"
+              value={sales.length ? money(salesTotal) : "—"}
+              sub={sales.length ? `${sales.length} bill${sales.length === 1 ? "" : "s"}` : "Nothing bought yet"}
+            />
+          </div>
+
+          <dl className="mt-3 divide-y divide-zinc-100 border-t border-zinc-100 pt-2 text-sm dark:divide-zinc-800 dark:border-zinc-800">
+            <DetailRow label="Mobile" value={farmer.mobile} />
+            <DetailRow label="Registered" value={fmtDate(farmer.createdAt)} />
+            <DetailRow label="Onboarded by" value={farmer.onboardedBy?.name ?? "The office"} />
+          </dl>
+        </section>
+          {/* Agronomist */}
+          <SideCard icon={UserCog} title="Assigned agronomist">
+            {farmer.agronomist ? (
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+                  {initials(farmer.agronomist.name)}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{farmer.agronomist.name}</div>
+                  <a href={`tel:${farmer.agronomist.mobile}`} className="text-sm text-zinc-500 hover:text-brand-600">
+                    {farmer.agronomist.mobile}
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-zinc-500">Not assigned to anyone yet.</p>
+            )}
+            {perm.edit && (
+              <Select
+                value={farmer.agronomist?._id ?? ""}
+                disabled={savingAgro}
+                onChange={(e) => onAssign(e.target.value)}
+                className="mt-3 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm disabled:opacity-60 dark:border-zinc-700"
+              >
+                <option value="" className="dark:bg-zinc-900">
+                  — Unassigned —
+                </option>
+                {agronomists.map((a) => (
+                  <option key={a._id} value={a._id} className="dark:bg-zinc-900">
+                    {a.name} ({a.mobile})
+                  </option>
+                ))}
+              </Select>
+            )}
+          </SideCard>
+
+          {/* Follow-up: what the field decided about this farmer. */}
+          <SideCard icon={CalendarClock} title="Follow-up">
+            {!followUp && !farmer.skippedAt ? (
+              <p className="text-sm text-zinc-500">No follow-up planned.</p>
+            ) : (
+              <div className="space-y-3">
+                {followUp && (
                   <div className="flex items-start gap-3">
                     <span
                       className={`mt-0.5 rounded-md p-1.5 ${
-                        overdue
+                        followUpOverdue
                           ? "bg-red-50 text-red-600 dark:bg-red-950/40"
                           : "bg-green-50 text-green-600 dark:bg-green-950/30"
                       }`}
@@ -405,132 +654,154 @@ export default function FarmerDetailPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium">
-                        Next visit due{" "}
-                        {due.toLocaleDateString(undefined, {
+                        Next visit{" "}
+                        {followUp.toLocaleDateString(undefined, {
                           weekday: "short",
                           day: "numeric",
                           month: "short",
                           year: "numeric",
                         })}
-                        {overdue ? (
+                        {followUpOverdue && (
                           <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600 dark:bg-red-950/40">
                             Overdue
                           </span>
-                        ) : null}
+                        )}
                       </div>
-                      <div className="text-xs text-zinc-500">
-                        {farmer.followUpNote
-                          ? farmer.followUpNote
-                          : "No reason recorded"}
-                      </div>
+                      <div className="text-xs text-zinc-500">{farmer.followUpNote || "No reason recorded"}</div>
                     </div>
                   </div>
-                );
-              })()
-            ) : null}
+                )}
+                {farmer.skippedAt && (
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 rounded-md bg-amber-50 p-1.5 text-amber-600 dark:bg-amber-950/40">
+                      <Ban size={15} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium">Marked no visit needed · {fmtDate(farmer.skippedAt)}</div>
+                      <div className="text-xs text-zinc-500">{farmer.skipReason || "No reason recorded"}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </SideCard>
 
-            {farmer.skippedAt ? (
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 rounded-md bg-amber-50 p-1.5 text-amber-600 dark:bg-amber-950/40">
-                  <Ban size={15} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">
-                    Marked as needing no visit on{" "}
-                    {new Date(farmer.skippedAt).toLocaleDateString(undefined, {
-                      day: "numeric",
+          {/* Farm boundary */}
+          <SideCard
+            icon={MapIcon}
+            title="Farm boundary"
+            extra={geofence.length >= 3 ? `${geofence.length} corners` : undefined}
+            flush={geofence.length >= 3}
+          >
+            {geofence.length >= 3 ? (
+              <iframe
+                title="Farm boundary"
+                srcDoc={geofenceMapHtml(geofence)}
+                className="block h-64 w-full lg:h-72"
+                sandbox="allow-scripts"
+              />
+            ) : (
+              <p className="text-sm text-zinc-500">This farmer hasn&apos;t drawn a farm boundary yet.</p>
+            )}
+          </SideCard>
+
+          {/* The conversation recorded while this farmer was being onboarded. */}
+          {farmer.onboardingAudioUrl ? (
+            <SideCard icon={Mic} title="Onboarding recording">
+              <AudioPlayer src={farmer.onboardingAudioUrl} fallbackSeconds={farmer.onboardingAudioSeconds ?? 0} />
+              <div className="mt-2 text-xs text-zinc-500">
+                {farmer.onboardingAudioAt
+                  ? new Date(farmer.onboardingAudioAt).toLocaleString(undefined, {
+                      day: "2-digit",
                       month: "short",
                       year: "numeric",
-                    })}
-                  </div>
-                  <div className="text-xs text-zinc-500">
-                    {farmer.skipReason || "No reason recorded"}
-                  </div>
-                </div>
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "Recorded at registration"}
+                {farmer.onboardingAudioSeconds
+                  ? ` · ${Math.floor(farmer.onboardingAudioSeconds / 60)}m ${farmer.onboardingAudioSeconds % 60}s`
+                  : ""}
+                {farmer.onboardedBy?.name ? ` · by ${farmer.onboardedBy.name}` : ""}
               </div>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
+            </SideCard>
+          ) : null}
 
-      {/* The conversation recorded while this farmer was being onboarded. */}
-      {farmer?.onboardingAudioUrl ? (
-        <section>
-          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-            <Mic size={18} className="text-brand-600" /> Onboarding recording
-          </h2>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-            <AudioPlayer
-              src={farmer.onboardingAudioUrl}
-              fallbackSeconds={farmer.onboardingAudioSeconds ?? 0}
-            />
-            <div className="mt-3 text-xs text-zinc-500">
-              Recorded while this farmer was registered
-              {farmer.onboardingAudioAt
-                ? ` on ${new Date(farmer.onboardingAudioAt).toLocaleString(undefined, {
-                    day: "2-digit",
-                    month: "short",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}`
-                : ""}
-              {farmer.onboardingAudioSeconds
-                ? ` · ${Math.floor(farmer.onboardingAudioSeconds / 60)}m ${
-                    farmer.onboardingAudioSeconds % 60
-                  }s`
-                : ""}
-              {farmer.onboardedBy?.name ? ` · by ${farmer.onboardedBy.name}` : ""}
-            </div>
-          </div>
-        </section>
-      ) : null}
+          {/* Farm details */}
+          <SideCard icon={Home} title="Farm details">
+            <dl className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+              <DetailRow label="Village" value={addr.village} />
+              <DetailRow label="Taluk" value={addr.taluk} />
+              <DetailRow label="District" value={addr.district} />
+              <DetailRow label="State" value={addr.state} />
+              <DetailRow
+                label="GPS"
+                value={
+                  hasLoc
+                    ? `${farmer.location.latitude!.toFixed(5)}, ${farmer.location.longitude!.toFixed(5)}`
+                    : undefined
+                }
+              />
+              <DetailRow label="FPO" value={farmer.fpo ? `${farmer.fpo.name} · ${farmer.fpo.mobile}` : undefined} />
+            </dl>
+          </SideCard>
+      </aside>
 
-      {/* Farm boundary (geofence) */}
-      <section>
-        <h2 className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold">
-          <MapIcon size={18} className="text-brand-600" /> Farm boundary
-          {geofence.length >= 3 && (
-            <span className="text-sm font-normal text-zinc-500">· {geofence.length} corners</span>
-          )}
-        </h2>
-        {geofence.length >= 3 ? (
-          <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-            <iframe
-              title="Farm boundary"
-              srcDoc={geofenceMapHtml(geofence)}
-              className="block h-64 w-full sm:h-80 lg:h-[28rem]"
-              sandbox="allow-scripts"
-            />
+      {/* ---- Right: the farmer's work, by tab ---- */}
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <div
+            role="tablist"
+            className="scroll-thin flex shrink-0 gap-1 overflow-x-auto border-b border-zinc-200 p-1.5 dark:border-zinc-800"
+          >
+            {TABS.map((t) => {
+              const on = tab === t.value;
+              return (
+                <button
+                  key={t.value}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setTab(t.value)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    on
+                      ? "bg-brand-500 text-white shadow-sm"
+                      : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                  }`}
+                >
+                  {t.label}
+                  <span
+                    className={`rounded-full px-1.5 text-[11px] tabular-nums ${
+                      on ? "bg-white/25" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800"
+                    }`}
+                  >
+                    {t.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-            This farmer hasn’t drawn a farm boundary yet.
-          </div>
-        )}
-      </section>
-
-      {/* Crops + POP stage */}
-      <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <Sprout size={18} className="text-brand-600" /> Crops ({crops.length})
-          </h2>
-          {perm.add && (
-            <button
-              onClick={openEdit}
-              className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              <Plus size={15} /> Add crop
-            </button>
-          )}
-        </div>
-        {crops.length === 0 ? (
-          <p className="text-sm text-zinc-500">
-            This farmer hasn&apos;t added any crops yet. Use <strong>Add crop</strong> to add one.
-          </p>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+        <div className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto bg-zinc-50/70 p-3 sm:p-4 dark:bg-zinc-900/30">
+          {tab === "crops" && (
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Sprout size={18} className="text-brand-600" /> Crops and their schedule
+                </h2>
+                {perm.add && (
+                  <button
+                    onClick={openEdit}
+                    className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600"
+                  >
+                    <Plus size={15} /> Add crop
+                  </button>
+                )}
+              </div>
+              {crops.length === 0 ? (
+                <EmptyState icon={Sprout}>
+                  This farmer hasn&apos;t added any crops yet.
+                  {perm.add ? " Use Add crop to add one." : ""}
+                </EmptyState>
+              ) : (
+          <div className="grid gap-4 xl:grid-cols-2">
             {crops.map((crop) => {
               // A regular crop has no schedule, even with a planting date: no
               // progress, stage or "started mid-schedule" for it.
@@ -700,20 +971,183 @@ export default function FarmerDetailPage() {
               );
             })}
           </div>
-        )}
-      </section>
+              )}
+            </section>
+          )}
 
-      {/* Agronomist verifications (did the farmer do each day's task?) */}
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-          <ClipboardCheck size={18} className="text-brand-600" /> Agronomist verifications ({verifications.length})
-        </h2>
-        {verifications.length === 0 ? (
-          <p className="text-sm text-zinc-500">
-            No verifications yet. They appear when the agronomist checks a day&apos;s task in the app and marks it
-            done or not done.
-          </p>
-        ) : (
+          {tab === "visits" && (
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <Footprints size={18} className="text-brand-600" /> Farm visits
+              </h2>
+              {visits.length === 0 ? (
+                <EmptyState icon={Footprints}>No agronomist has visited this farm yet.</EmptyState>
+              ) : (
+                <ol className="relative space-y-3 border-l-2 border-brand-100 pl-5 dark:border-brand-950">
+                  {visits.map((v, i) => {
+                    const photos = [
+                      v.farmPhotoUrl && { url: v.farmPhotoUrl, caption: "Farm" },
+                      v.farmerPhotoUrl && { url: v.farmerPhotoUrl, caption: "Farmer" },
+                    ].filter(Boolean) as { url: string; caption: string }[];
+                    return (
+                      <li key={v._id} className="relative">
+                        <span
+                          className={`absolute -left-[27px] top-4 h-3 w-3 rounded-full ring-4 ring-white dark:ring-zinc-950 ${
+                            i === 0 ? "bg-brand-500" : "bg-zinc-300 dark:bg-zinc-600"
+                          }`}
+                        />
+                        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="font-medium">
+                                {new Date(v.visitedAt).toLocaleDateString(undefined, {
+                                  weekday: "short",
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                                <span className="ml-2 text-xs font-normal text-zinc-500">
+                                  {new Date(v.visitedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-xs text-zinc-500">
+                                by {v.agronomist?.name ?? "Agronomist"}
+                              </div>
+                            </div>
+                            {i === 0 && (
+                              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
+                                Latest
+                              </span>
+                            )}
+                          </div>
+                          {v.notes ? (
+                            <p className="mt-2 whitespace-pre-line break-words text-sm text-zinc-700 dark:text-zinc-300">{v.notes}</p>
+                          ) : null}
+                          {v.nextFollowUpAt ? (
+                            <div className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-zinc-50 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
+                              <CalendarClock size={12} /> Promised to return {fmtDate(v.nextFollowUpAt)}
+                              {v.followUpNote ? ` · ${v.followUpNote}` : ""}
+                            </div>
+                          ) : null}
+                          {photos.length > 0 && (
+                            <div className="mt-3 flex gap-2">
+                              {photos.map((p, pi) => (
+                                <PhotoThumb
+                                  key={p.url}
+                                  url={p.url}
+                                  caption={p.caption}
+                                  group={photos}
+                                  index={pi}
+                                  alt={p.caption}
+                                  className="h-20 w-20 rounded-lg object-cover"
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          )}
+
+          {tab === "purchases" && (
+            <section className="space-y-5">
+              <div className="space-y-3">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Receipt size={18} className="text-brand-600" /> Bills from field sales
+                  {sales.length > 0 && (
+                    <span className="text-sm font-normal text-zinc-500">· {money(salesTotal)} in total</span>
+                  )}
+                </h2>
+                {sales.length === 0 ? (
+                  <EmptyState icon={Receipt}>No products sold to this farmer yet.</EmptyState>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Bill</th>
+                          <th>Products</th>
+                          <th>Sold by</th>
+                          <th className="num">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sales.map((s) => (
+                          <tr key={s._id} {...rowLink(() => setOpenSale(s))}>
+                            <td>{fmtDay(s.soldAt)}</td>
+                            <td className="text-zinc-500">{s.invoiceNo || "—"}</td>
+                            <td className="cell-wrap max-w-xs">
+                              {s.items.map((it) => it.name).join(", ") || "—"}
+                            </td>
+                            <td className="text-zinc-500">{s.agronomist?.name ?? s.agronomistName ?? "—"}</td>
+                            <td className="num font-semibold">{money(s.total)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <ShoppingCart size={18} className="text-brand-600" /> Orders from the app
+                </h2>
+                {orders.length === 0 ? (
+                  <EmptyState icon={ShoppingCart}>
+                    No orders placed from the app. The in-app cart lives on the farmer&apos;s phone — only placed
+                    orders appear here.
+                  </EmptyState>
+                ) : (
+          <div className="space-y-3">
+            {orders.map((o) => (
+              <div
+                key={o._id}
+                className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-zinc-400">{fmtDate(o.createdAt)}</span>
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${STATUS_STYLE[o.status]}`}>
+                    {o.status}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-1">
+                  {o.items.map((it, i) => (
+                    <div key={i} className="flex items-start justify-between gap-3 text-sm">
+                      <span className="min-w-0 break-words">
+                        {it.name} <span className="text-zinc-400">× {it.qty}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-zinc-500">₹{it.price * it.qty}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 border-t border-zinc-100 pt-2 text-sm dark:border-zinc-800">
+                  Total: <span className="font-semibold text-brand-600">₹{o.total}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {tab === "verifications" && (
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <ClipboardCheck size={18} className="text-brand-600" /> Agronomist verifications
+              </h2>
+              {verifications.length === 0 ? (
+                <EmptyState icon={ClipboardCheck}>
+                  No verifications yet. They appear when the agronomist checks a day&apos;s task in the app and marks it
+                  done or not done.
+                </EmptyState>
+              ) : (
           <div className="space-y-3">
             {verifications.map((v, i) => (
               <div
@@ -759,20 +1193,21 @@ export default function FarmerDetailPage() {
               </div>
             ))}
           </div>
-        )}
-      </section>
+              )}
+            </section>
+          )}
 
-      {/* Product application photos (farmer's proof of use) */}
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-          <Camera size={18} className="text-brand-600" /> Product usage photos ({productPhotos.length})
-        </h2>
-        {productPhotos.length === 0 ? (
-          <p className="text-sm text-zinc-500">
-            No product photos yet. They appear when the farmer takes a photo after applying a product.
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          {tab === "photos" && (
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <Camera size={18} className="text-brand-600" /> Product usage photos
+              </h2>
+              {productPhotos.length === 0 ? (
+                <EmptyState icon={Camera}>
+                  No product photos yet. They appear when the farmer takes a photo after applying a product.
+                </EmptyState>
+              ) : (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-3">
             {productPhotos.map((pp, i) => (
               <div
                 key={i}
@@ -795,50 +1230,14 @@ export default function FarmerDetailPage() {
               </div>
             ))}
           </div>
-        )}
-      </section>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
 
-      {/* Orders */}
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-          <ShoppingCart size={18} className="text-brand-600" /> Orders ({orders.length})
-        </h2>
-        {orders.length === 0 ? (
-          <p className="text-sm text-zinc-500">No products bought yet.</p>
-        ) : (
-          <div className="space-y-3">
-            {orders.map((o) => (
-              <div
-                key={o._id}
-                className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-zinc-400">{fmtDate(o.createdAt)}</span>
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${STATUS_STYLE[o.status]}`}>
-                    {o.status}
-                  </span>
-                </div>
-                <div className="mt-2 space-y-1">
-                  {o.items.map((it, i) => (
-                    <div key={i} className="flex items-start justify-between gap-3 text-sm">
-                      <span className="min-w-0 break-words">
-                        {it.name} <span className="text-zinc-400">× {it.qty}</span>
-                      </span>
-                      <span className="shrink-0 tabular-nums text-zinc-500">₹{it.price * it.qty}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-2 border-t border-zinc-100 pt-2 text-sm dark:border-zinc-800">
-                  Total: <span className="font-semibold text-brand-600">₹{o.total}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        <p className="mt-3 text-xs text-zinc-400">
-          Note: the in-app cart lives on the farmer&apos;s device — only placed orders appear here.
-        </p>
-      </section>
+      {/* A purchase row opens the full bill - read-only here. */}
+      {openSale && <SaleDetailDialog sale={openSale} onClose={closeSale} deleting={false} />}
 
       {/* Edit farmer details */}
       {editing && (

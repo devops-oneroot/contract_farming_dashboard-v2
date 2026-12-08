@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useRowLink } from "./row-link";
+import { rememberListUrl } from "../lib/list-memory";
 import { FollowUpDialog } from "./follow-up-dialog";
 import { PhotoLightbox } from "./photo-lightbox";
 import { Search, ArrowRight, Plus, X, CalendarClock, MapPin } from "lucide-react";
@@ -135,6 +137,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   const farmerPerm = usePerm("farmers");
   const agronomistPerm = usePerm("agronomists");
   const showDetail = role === "farmer"; // only farmers have a detail page + agronomist
+  const rowLink = useRowLink();
   // Agronomists get Onboarded / Assigned counts instead of the farmer-only columns.
   const showCounts = role === "agronomist";
   // Grows with the Photo column, or the loading and empty rows stop short of
@@ -146,6 +149,10 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   // onboarded/assigned counts. The registered-on dates come from the shared
   // filter bar under the top bar.
   const { from, to } = useDateRange();
+  // Farmers: the filters live in the address too, so a farmer's page can send
+  // "Back to farmers" to this exact list - same filters, same page.
+  const urlParams = useSearchParams();
+  const fromUrl = (k: string) => (role === "farmer" ? urlParams.get(k) ?? "" : "");
   /**
    * Which agronomist registered the farmer in the field. "none" is the farmers
    * nobody registered — the ones added from this dashboard.
@@ -154,7 +161,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
    * differ for any farmer who was reassigned, and this is the one that answers
    * "who brought this farmer in".
    */
-  const [onboardedByFilter, setOnboardedByFilter] = useState("");
+  const [onboardedByFilter, setOnboardedByFilter] = useState(() => fromUrl("by"));
   /**
    * Arrived from the home page's "without an agronomist" notice
    * (/farmers?unassigned=1&highlight=<id,…>): show only unassigned farmers
@@ -168,14 +175,14 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
     () => new Set((params.get("highlight") || "").split(",").filter(Boolean))
   );
   /** "" = every farmer, else only those with a crop of that kind. */
-  const [farmingType, setFarmingType] = useState("");
+  const [farmingType, setFarmingType] = useState(() => fromUrl("farming"));
   /**
    * Where the farm is. Exact values chosen from the dropdowns, which are built
    * from the addresses that actually exist rather than a fixed list of places.
    */
-  const [district, setDistrict] = useState("");
-  const [taluk, setTaluk] = useState("");
-  const [village, setVillage] = useState("");
+  const [district, setDistrict] = useState(() => fromUrl("district"));
+  const [taluk, setTaluk] = useState(() => fromUrl("taluk"));
+  const [village, setVillage] = useState(() => fromUrl("village"));
   /** Which farmer's photo is open, if any. Null closes the lightbox. */
   const [photo, setPhoto] = useState<{ url: string; name: string } | null>(null);
   /** Whose follow-up is being set. Null closes that dialog. */
@@ -191,10 +198,10 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   const [regions, setRegions] = useState<Region[]>([]);
   const [showRegions, setShowRegions] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => fromUrl("q"));
   /** How many rows the current filters match in total, not just on this page. */
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => Math.max(1, Number(fromUrl("page")) || 1));
 
   // The dates are picked in the bar above the screen, so no handler here sends
   // the table back to page one - this does, whenever the range changes. During
@@ -293,6 +300,26 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
     setVillage("");
     setPage(1);
   };
+
+  // Farmers: keep the address in step with the filters (replacing, so no new
+  // history entry per keystroke), and remember it for the farmer page's Back.
+  useEffect(() => {
+    if (role !== "farmer") return;
+    const q = new URLSearchParams();
+    if (unassignedOnly) q.set("unassigned", "1");
+    if (highlight.size) q.set("highlight", [...highlight].join(","));
+    if (query.trim()) q.set("q", query.trim());
+    if (onboardedByFilter) q.set("by", onboardedByFilter);
+    if (farmingType) q.set("farming", farmingType);
+    if (district) q.set("district", district);
+    if (taluk) q.set("taluk", taluk);
+    if (village) q.set("village", village);
+    if (page > 1) q.set("page", String(page));
+    const qs = q.toString();
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    if (url !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", url);
+    rememberListUrl("farmers", url);
+  }, [role, unassignedOnly, highlight, query, onboardedByFilter, farmingType, district, taluk, village, page]);
 
   // Typing is debounced; page moves are not, so the request fires at once.
   useEffect(() => {
@@ -672,11 +699,13 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                 <tr
                   key={p._id}
                   id={`person-${p._id}`}
-                  className={
+                  // A farmer's row opens their detail page; agronomists have none.
+                  {...rowLink(
+                    showDetail && `/farmers/${p._id}`,
                     highlight.has(p._id)
                       ? "bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-500 dark:bg-brand-950/40"
-                      : undefined
-                  }
+                      : ""
+                  )}
                 >
                   {/* The photo taken when this farmer was registered. A
                       thumbnail is too small to recognise anyone by, so it is a

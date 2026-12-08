@@ -6,6 +6,7 @@ import Link from "next/link";
 import { api, type Admin, type AdminRole, type Role, type RolesConfig } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Loader } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { roleLabel, roleStyle } from "../lib/rbac";
 import { Select } from "../components/ui";
 import { FieldError } from "../components/field-error";
@@ -30,6 +31,7 @@ function formatDate(iso?: string) {
  * themselves (and what each may do) are on the Roles & Access page.
  */
 export default function AccountPage() {
+  const rowLink = useRowLink();
   const { admin: current } = useAuth();
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [roles, setRoles] = useState<RolesConfig | null>(null);
@@ -135,7 +137,7 @@ export default function AccountPage() {
                 const isSelf = a._id === current?._id;
                 const r = a.role ?? "admin";
                 return (
-                  <tr key={a._id}>
+                  <tr key={a._id} {...rowLink(() => setDialog(a))}>
                     <td>
                       <span className="font-medium">{a.name}</span>
                       {isSelf && <span className="ml-2 text-xs text-zinc-500">(you)</span>}

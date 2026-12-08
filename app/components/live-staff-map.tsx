@@ -8,6 +8,7 @@ import { fmtDuration } from "../lib/duration";
 import { DAY_AUDIO_ENABLED } from "../lib/features";
 import { localDay } from "./date-range-filter";
 import { PhotoThumb } from "./lightbox";
+import { useRowLink } from "./row-link";
 import { PresenceBadge, presence } from "./attendance-status";
 
 /**
@@ -782,6 +783,7 @@ function FullStaffTable({
   ];
   const COLS = ALL_COLS.filter((c) => DAY_AUDIO_ENABLED || c.key !== "audio");
   const rows = sessions.map((s) => ({ s, parts: dayParts(s, actions) }));
+  const rowLink = useRowLink();
   return (
     <>
       {sessions.length === 0 ? (
@@ -806,7 +808,8 @@ function FullStaffTable({
             </thead>
             <tbody>
               {rows.map(({ s, parts }) => (
-                <tr key={s._id} className={ROW}>
+                // The row opens the agent's day on the map, like its Route button.
+                <tr key={s._id} {...rowLink(() => actions.onDetails(s._id), ROW)}>
                   {COLS.map((c) => (
                     <td key={c.key} className={`${TD} min-w-0 break-words`}>
                       {parts[c.key]}
@@ -822,7 +825,10 @@ function FullStaffTable({
             {rows.map(({ s, parts }) => (
               <article
                 key={s._id}
-                className="min-w-0 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950"
+                {...rowLink(
+                  () => actions.onDetails(s._id),
+                  "min-w-0 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950"
+                )}
                 style={{ borderTop: `3px solid ${s.color}` }}
               >
                 <div className="flex items-start justify-between gap-2">

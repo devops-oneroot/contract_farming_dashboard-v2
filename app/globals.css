@@ -311,6 +311,65 @@ body {
   .data-table > tbody > tr {
     @apply border-b border-zinc-100 transition-colors last:border-0 hover:bg-zinc-50/70 dark:border-zinc-800/70 dark:hover:bg-zinc-900/50;
   }
+  /* A row that opens its detail (components/row-link.ts): pointer, a brand tint
+     on hover, and a visible ring when reached with the keyboard. */
+  /*
+   * Pinned columns: stay in place while the rest of a wide table scrolls
+   * sideways inside .table-wrap. .pin-left sticks to the left edge;
+   * .pin-right to the right, offset by --pin-offset when another pinned
+   * column sits to its right (give that column a fixed width). They need an
+   * opaque background - scrolled cells pass underneath - that follows the
+   * row's hover. .pin-edge draws the soft shadow where the scrolling starts.
+   */
+  .data-table > * > tr > .pin-left {
+    position: sticky;
+    left: 0;
+    z-index: 5;
+  }
+  .data-table > * > tr > .pin-right {
+    position: sticky;
+    right: var(--pin-offset, 0);
+    z-index: 5;
+  }
+  /* Above the other (top-pinned) header cells, which they cover when scrolled. */
+  .data-table > thead > tr > :is(.pin-left, .pin-right),
+  .table-wrap > .data-table > thead > tr > :is(.pin-left, .pin-right) {
+    z-index: 15;
+  }
+  .data-table > tbody > tr > :is(.pin-left, .pin-right) {
+    @apply bg-white dark:bg-zinc-950;
+  }
+  .data-table > tbody > tr:hover > :is(.pin-left, .pin-right) {
+    @apply bg-zinc-50 dark:bg-zinc-900;
+  }
+  /* The same shade as the rest of a .row-link row (brand-50 at 60% over white), but solid. */
+  .data-table > tbody > tr.row-link:is(:hover, :focus-visible) > :is(.pin-left, .pin-right) {
+    background-color: color-mix(in oklab, var(--color-brand-50) 60%, white);
+  }
+  :where([data-theme="dark"]) .data-table > tbody > tr.row-link:is(:hover, :focus-visible) > :is(.pin-left, .pin-right) {
+    @apply bg-zinc-900;
+  }
+  .pin-edge::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 10px;
+    pointer-events: none;
+  }
+  .pin-left.pin-edge::after {
+    right: -10px;
+    background: linear-gradient(to right, rgb(0 0 0 / 0.08), transparent);
+  }
+  .pin-right.pin-edge::after {
+    left: -10px;
+    background: linear-gradient(to left, rgb(0 0 0 / 0.08), transparent);
+  }
+
+  .row-link,
+  .data-table > tbody > tr.row-link {
+    @apply cursor-pointer outline-none hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400 dark:hover:bg-brand-950/20 dark:focus-visible:bg-brand-950/20;
+  }
   .data-table.compact > thead > tr > th,
   .data-table.compact > tbody > tr > td,
   .data-table.compact > tfoot > tr > td {
@@ -542,6 +601,19 @@ body {
   width: auto;
   min-width: 0;
   max-width: 20rem;
+}
+/*
+ * A row of quick-filter chips (Status, Show): kept on ONE line instead of
+ * wrapping at the 20rem cap above. Too narrow a screen scrolls the chips
+ * sideways rather than stacking them.
+ */
+.filter-slot > .filter-field.chips {
+  max-width: 100%;
+}
+.filter-field.chips > .chip-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .filter-slot :is(input:not([type="checkbox"], [type="radio"]), select) {
   field-sizing: content;

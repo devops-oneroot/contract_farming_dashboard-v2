@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import { DistributeDialog } from "./distribute-dialog";
 import { usePerm } from "../lib/use-perm";
 import { RecentActivity, StockHistoryView } from "./stock-history";
 import { ScreenFilters } from "../components/date-range-filter";
+import { useRowLink } from "../components/row-link";
 
 type Tab = "overview" | "people" | "history";
 
@@ -79,7 +80,7 @@ type PeopleSort = "name" | "inHand" | "value" | "sold" | "amount" | "through";
  * and from Field Sales, so each can be traced in the history.
  */
 function StockPortal() {
-  const router = useRouter();
+  const rowLink = useRowLink();
   const params = useSearchParams();
   const perm = usePerm("stock");
   const [tab, setTab] = useState<Tab>(() => (["overview", "people", "history"].includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "overview"));
@@ -496,9 +497,9 @@ function StockPortal() {
               </div>
             </div>
             {storeLines.length > 0 && (
-              <div className="filter-field w-fit">
+              <div className="filter-field w-fit chips">
                 <span className="filter-label">Status</span>
-                <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+                <div className="chip-row flex min-h-9 items-center gap-1.5">
                   {(
                     [
                       ["all", `All (${storeLines.length})`, "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"],
@@ -689,7 +690,7 @@ function StockPortal() {
                     {pickedField.holders.map((h) => {
                       const through = pctOf(h.sold, h.allocated);
                       return (
-                        <tr key={h._id}>
+                        <tr key={h._id} {...rowLink(`/stock/${h._id}`)}>
                           <td>
                             <Link href={`/stock/${h._id}`} className="flex items-center gap-2 hover:underline">
                               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-400">
@@ -813,9 +814,9 @@ function StockPortal() {
               </Select>
             </label>
             {/* Quick filters, each with how many people it holds. */}
-            <div className="filter-field w-fit">
+            <div className="filter-field w-fit chips">
               <span className="filter-label">Show</span>
-              <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+              <div className="chip-row flex min-h-9 items-center gap-1.5">
                 {PEOPLE_FILTERS.map((f) => {
                   const n = (rows ?? []).filter(f.test).length;
                   const on = peopleFilter === f.value;
@@ -863,7 +864,7 @@ function StockPortal() {
                   const soldPct = r.allocated > 0 ? Math.min(1, r.sold / r.allocated) : 0;
                   const avg = r.sold > 0 ? r.soldAmount / r.sold : 0;
                   return (
-                    <tr key={r._id} onClick={() => router.push(`/stock/${r._id}`)} className="cursor-pointer hover:bg-brand-50/50 dark:hover:bg-brand-950/20">
+                    <tr key={r._id} {...rowLink(`/stock/${r._id}`)}>
                       <td>
                         <div className="flex items-center gap-2.5">
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-400">

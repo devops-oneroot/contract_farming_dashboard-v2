@@ -270,6 +270,14 @@ export type TeleMeetupFarmersPage = {
 
 export type TeleCall = {
   _id: string;
+  /**
+   * 'enquiry': not a call but a farmer's enquiry at Follow-up, listed in the
+   * Follow-up tab with the calls (farmerId, followUpAt/Note, departments set;
+   * telecallerName is who asked for it). Absent on an older backend = 'call'.
+   */
+  kind?: "call" | "enquiry";
+  /** Enquiry follow-ups: the departments the farmer asked about. */
+  departments?: string[];
   leadId: string | null;
   /** Set instead of leadId for a call to a farmer registered at a meetup. */
   meetupFarmerId?: string | null;
@@ -1580,6 +1588,34 @@ export type EnquiryRow = {
   acres: number | null;
   /** Who handles this farmer's enquiry: the users assigned to each department they said yes to. */
   assignedTo: { type: "role" | "user"; id: string; label: string; categories: EnquiryCategory[] }[];
+  /** Where the enquiry stands; a follow-up has a date and reason, and shows for telecallers. */
+  status: EnquiryStatus;
+  followUpAt: string | null;
+  followUpReason: string;
+  /** The reason behind the status: a follow-up's, or why it is Not genuine. Missing on an older backend. */
+  statusReason?: string;
+  /** Who last changed the status, and when. */
+  statusAt: string | null;
+  statusBy: string;
+};
+
+/**
+ * In progress (new) -> Follow-up (date + reason, listed for telecallers) ->
+ * Completed; or Not genuine (reason) when the farmer never really enquired.
+ */
+export type EnquiryStatus = "in_progress" | "follow_up" | "completed" | "not_genuine";
+export type EnquiryStatusInput =
+  | { status: "in_progress" | "completed" }
+  | { status: "follow_up"; followUpAt: string; reason: string }
+  | { status: "not_genuine"; reason: string };
+export type EnquiryStatusSaved = {
+  _id: string;
+  status: EnquiryStatus;
+  followUpAt: string | null;
+  followUpReason: string;
+  statusReason?: string;
+  statusAt: string | null;
+  statusBy: string;
 };
 
 /** One crop on an enquiry row. `area` is acres, null when not recorded. */
@@ -1635,6 +1671,15 @@ export const api = {
       users: { id: string; label: string; role: string }[];
     }>("/api/enquiries/routes"),
   /** Every enquiry saved for one farmer in the app, newest first, and their answers now. */
+  /** Set a farmer's enquiry status (Enquiries page). A follow-up needs a date and reason. */
+  setEnquiryStatus: (farmerId: string, body: EnquiryStatusInput) =>
+    json<EnquiryStatusSaved>(`/api/enquiries/${farmerId}/status`, { method: "PUT", body: JSON.stringify(body) }),
+  /** A telecaller finishes an enquiry follow-up: Completed, or another date + reason. */
+  updateEnquiryFollowUp: (farmerId: string, body: EnquiryStatusInput) =>
+    json<EnquiryStatusSaved>(`/api/tele-calls/enquiry/${farmerId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  /** Ring the telecaller's mobile, then a registered farmer (an enquiry follow-up). */
+  placeFarmerTeleCall: (farmerId: string) =>
+    json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ farmerId }) }),
   getEnquiryHistory: (farmerId: string) =>
     json<{
       farmer: { _id: string; name: string; mobile: string; enquiry: EnquiryAnswers };

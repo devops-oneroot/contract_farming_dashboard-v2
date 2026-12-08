@@ -27,6 +27,7 @@ import {
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { LoadingBlock } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { Select } from "../components/ui";
 import { asNote, asShortText, textError } from "../lib/validation";
 import { useFieldErrors } from "../lib/use-field-errors";
@@ -64,6 +65,7 @@ function permsOf(c: RolesConfig, r: Role): Permissions {
  * the server checks these ticks on every request.
  */
 export default function RolesPage() {
+  const rowLink = useRowLink();
   const { admin } = useAuth();
   const mayAdd = canDo(admin, "roles", "add");
   const mayEdit = canDo(admin, "roles", "edit");
@@ -156,7 +158,7 @@ export default function RolesPage() {
                   ? `${users} user${users === 1 ? " has" : "s have"} this role - give them another role first`
                   : null;
               return (
-                <tr key={r.key}>
+                <tr key={r.key} {...rowLink(() => { say(null); setAccessKey(r.key); })}>
                   <td>
                     <div className="flex items-center gap-2">
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${roleStyle(r)}`}>

@@ -83,6 +83,8 @@ import { ScreenFilters } from "../components/date-range-filter";
 import { useDateRange } from "../lib/date-range";
 import { Loader } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
+import { useRowLink } from "../components/row-link";
+import { SaleDetailDialog } from "../components/sale-detail-dialog";
 
 /** A day as yyyy-mm-dd in the browser's timezone, for bucketing and walking the window. */
 const iso = (d: Date) =>
@@ -111,6 +113,9 @@ const dayKey = (d: string) => iso(new Date(d));
  * filtered set, so a figure here can always be traced to the rows below it.
  */
 export default function AnalysisPage() {
+  const rowLink = useRowLink();
+  const [openSale, setOpenSale] = useState<ProductSale | null>(null);
+  const closeSale = useCallback(() => setOpenSale(null), []);
   const [sales, setSales] = useState<ProductSale[]>([]);
   const [agronomists, setAgronomists] = useState<Person[]>([]);
   /** Farmers registered inside the window, for the per-day hover. */
@@ -813,7 +818,7 @@ export default function AnalysisPage() {
                   s.items.reduce((n, i) => n + (i.discountAmount ?? 0), 0) +
                   (s.discountAmount ?? 0);
                 return (
-                  <tr key={s._id} className="[&>td]:align-top">
+                  <tr key={s._id} {...rowLink(() => setOpenSale(s), "[&>td]:align-top")}>
                     <td className="text-zinc-500">
                       {new Date(s.soldAt).toLocaleDateString(undefined, {
                         day: "2-digit",
@@ -906,6 +911,9 @@ export default function AnalysisPage() {
         </table>
       </div>
       {!loading && <Pagination {...pager} noun="sales" />}
+
+      {/* A row opens the same sale view as Field Sales - read-only here. */}
+      {openSale && <SaleDetailDialog sale={openSale} onClose={closeSale} deleting={false} />}
 
       <p className="text-xs text-zinc-400">
         Revenue is what was charged after both kinds of discount. Axis figures are shortened

@@ -3,7 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Banana, Clock, Droplets, FlaskConical, History, Landmark, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
 
-import { api, type EnquiryAnswers, type EnquiryAssignee, type EnquiryCategory, type EnquiryCrop, type EnquiryRow } from "../lib/api";
+import {
+  api,
+  type EnquiryAnswers,
+  type EnquiryAssignee,
+  type EnquiryCategory,
+  type EnquiryCrop,
+  type EnquiryRow,
+  type EnquiryStatusInput,
+} from "../lib/api";
+import { EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
@@ -571,6 +580,30 @@ export default function EnquiriesPage() {
   const [historyFor, setHistoryFor] = useState<EnquiryRow | null>(null);
   /** Every lead this account sees, unfiltered by the search - what the cards count. */
   const [summaryRows, setSummaryRows] = useState<EnquiryRow[]>([]);
+  /** The farmer whose enquiry status is being changed. */
+  const [statusFor, setStatusFor] = useState<EnquiryRow | null>(null);
+
+  /** Save a status (the dialog shows any error) and put it on the row. */
+  const saveStatus = async (row: EnquiryRow, input: EnquiryStatusInput) => {
+    const saved = await api.setEnquiryStatus(row._id, input);
+    const put = (list: EnquiryRow[]) =>
+      list.map((x) =>
+        x._id === row._id
+          ? {
+              ...x,
+              status: saved.status,
+              followUpAt: saved.followUpAt,
+              followUpReason: saved.followUpReason,
+              statusReason: saved.statusReason,
+              statusAt: saved.statusAt,
+              statusBy: saved.statusBy,
+            }
+          : x
+      );
+    setRows(put);
+    setSummaryRows(put);
+    setStatusFor(null);
+  };
 
   useEffect(() => {
     let live = true;
@@ -680,23 +713,24 @@ export default function EnquiriesPage() {
 
   return (
     <div className="flex min-h-0 flex-col gap-4">
-      {canAssign && (
-        <div className="flex shrink-0 justify-end">
-          <button
-            type="button"
-            onClick={() => setAssignOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600"
-          >
-            <UserCog size={15} /> Assign enquiries
-          </button>
-        </div>
-      )}
+      
 
       {canAssign && assignOpen && (
         <AssignDialog onClose={() => setAssignOpen(false)} onSaved={() => setReloadKey((k) => k + 1)} />
       )}
 
       {historyFor && <HistoryDialog row={historyFor} onClose={() => setHistoryFor(null)} />}
+
+      {statusFor && (
+        <EnquiryStatusDialog
+          farmerName={statusFor.name}
+          current={statusFor.status ?? "in_progress"}
+          followUpAt={statusFor.followUpAt}
+          reason={statusFor.statusReason ?? statusFor.followUpReason}
+          onClose={() => setStatusFor(null)}
+          onSave={(input) => saveStatus(statusFor, input)}
+        />
+      )}
 
       <DepartmentSummary rows={summaryRows} categories={categories} />
 
@@ -783,13 +817,24 @@ export default function EnquiriesPage() {
             ]}
           />
         </div>
+        {canAssign && (
+          <div className="flex shrink-0 justify-end ml-auto">
+            <button
+              type="button"
+              onClick={() => setAssignOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600"
+            >
+              <UserCog size={15} /> Assign enquiries
+            </button>
+          </div>
+        )}
       </ScreenFilters>
 
       {/* How many the filters above leave, out of what is loaded. */}
-      <p className="shrink-0 text-xs font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
+      {/* <p className="shrink-0 text-xs font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
         {filtered.length} {filtered.length === 1 ? "farmer" : "farmers"}
         {filtered.length !== rows.length && ` of ${rows.length}`}
-      </p>
+      </p> */}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -801,7 +846,7 @@ export default function EnquiriesPage() {
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
-              {["Farmer", "Place", "Crops", "D.O.P", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date"].map(
+              {["Farmer", "Place", "Crops", "D.O.P", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date", "Status"].map(
                 (h, i) => (
                   <th
                     key={`${h}-${i}`}
@@ -816,7 +861,7 @@ export default function EnquiriesPage() {
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
             {loading ? null : pageItems.length === 0 ? (
               <tr>
-                <td colSpan={9 + categories.length} className="py-10 text-center text-zinc-500">
+                <td colSpan={10 + categories.length} className="py-10 text-center text-zinc-500">
                   {categories.length === 0
                     ? "No enquiry department is assigned to you yet."
                     : search || activeFilters > 0
@@ -891,6 +936,34 @@ export default function EnquiriesPage() {
                   </td>
                   <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">{r.onboardedByName || "-"}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-zinc-600 dark:text-zinc-400">{fmtDate(r.createdAt)}</td>
+                  {/* Status: its own button, so the row's history does not pop open. */}
+                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-start gap-2">
+                      <EnquiryStatusPill status={r.status ?? "in_progress"} followUpAt={r.followUpAt} />
+                      <button
+                        type="button"
+                        onClick={() => setStatusFor(r)}
+                        className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs font-medium text-zinc-600 hover:border-brand-400 hover:text-brand-700 dark:border-zinc-700 dark:text-zinc-300"
+                      >
+                        Change
+                      </button>
+                    </div>
+                    {/* Why: a follow-up's reason, or why it is Not genuine. */}
+                    {(r.status === "follow_up" || r.status === "not_genuine") && (r.statusReason || r.followUpReason) ? (
+                      <div
+                        className="mt-1 max-w-[14rem] truncate text-[11px] text-zinc-500"
+                        title={r.statusReason || r.followUpReason}
+                      >
+                        {r.statusReason || r.followUpReason}
+                      </div>
+                    ) : null}
+                    {r.statusBy ? (
+                      <div className="mt-0.5 whitespace-nowrap text-[11px] text-zinc-400">
+                        by {r.statusBy}
+                        {r.statusAt ? ` · ${fmtDate(r.statusAt)}` : ""}
+                      </div>
+                    ) : null}
+                  </td>
                 </tr>
               ))
             )}

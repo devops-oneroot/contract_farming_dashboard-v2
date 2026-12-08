@@ -6,6 +6,7 @@ import { api, type WebsiteJob, type WebsiteJobInput } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { LoadingOverlay } from "../components/loading";
+import { useRowLink } from "../components/row-link";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { asInteger, asNote, asShortText, textError } from "../lib/validation";
@@ -46,6 +47,7 @@ const chip = (d: string) => DEPT_CHIP[d] ?? "bg-zinc-100 text-zinc-700 dark:bg-z
  * (backend modules/website). Only active roles show on the website.
  */
 export default function JobsPage() {
+  const rowLink = useRowLink();
   const { admin } = useAuth();
   const mayAdd = canDo(admin, "jobs", "add");
   const mayEdit = canDo(admin, "jobs", "edit");
@@ -230,7 +232,7 @@ export default function JobsPage() {
                 </tr>
               )}
               {shown.map((j) => (
-                <tr key={j._id} className={j.isActive ? "" : "opacity-60"}>
+                <tr key={j._id} {...rowLink(mayEdit && (() => setDialog(j)), j.isActive ? "" : "opacity-60")}>
                   <td className="font-medium">
                     {j.title}
                     <div className="mt-0.5 text-xs font-normal text-zinc-500 sm:hidden">{j.department}</div>

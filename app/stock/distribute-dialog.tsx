@@ -1,128 +1,93 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Split, Trash2, X } from "lucide-react";
 
-import { api, type Product, type StoreLine } from "../lib/api";
+import { api, type StoreStock } from "../lib/api";
 import { Select } from "../components/ui";
-import { asInteger, asNote, LIMITS } from "../lib/validation";
-import { useFieldErrors } from "../lib/use-field-errors";
 import { FieldError } from "../components/field-error";
+import { LoadingBlock } from "../components/loading";
+import { asNote, LIMITS } from "../lib/validation";
+import { localDay, qty } from "./stock-ui";
+import { lineErrors, lineOptions, LinesEditor, linesPayload, newDraft, WarehousePicker, type Draft } from "./stock-forms";
 
-type DistItem = { key: number; product: string; variant: string; qty: string };
-type DistRow = { key: number; staff: string; items: DistItem[] };
-
+type Row = { key: number; staff: string; lines: Draft[] };
 let seq = 1;
-const nextKey = () => seq++;
-const emptyItem = (): DistItem => ({ key: nextKey(), product: "", variant: "", qty: "" });
-const lineKey = (product: string, variant: string) => `${product}:${variant || ""}`;
+const newRow = (): Row => ({ key: seq++, staff: "", lines: [newDraft()] });
 
 /**
- * Allocate Warehouse stock across several salespeople at once: a card per person,
- * each with one or more products and quantities. A running total per product
- * shows how much is going out against what the Warehouse holds, and saving is
- * refused (on the server too) if any product would go over.
+ * Allocate from one distribution warehouse to several salespeople at once - a
+ * card per person, each with one or more products.
+ *
+ * Only what the warehouse holds is offered, and what one person is given comes
+ * off what the next can be: every line shows what is still left after the
+ * other cards. The server checks the total again, under a lock.
  */
 export function DistributeDialog({
   staff,
-  store,
   onClose,
   onSaved,
 }: {
   staff: { _id: string; name: string; mobile: string }[];
-  store: StoreLine[];
   onClose: () => void;
-  onSaved: (people: number) => void;
+  onSaved: (message: string) => void;
 }) {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [rows, setRows] = useState<DistRow[]>(() => [{ key: nextKey(), staff: "", items: [emptyItem()] }]);
+  const [store, setStore] = useState<StoreStock | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .storeStock()
+      .then(setStore)
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load stock"));
+  }, []);
+  const dists = useMemo(() => (store?.warehouses ?? []).filter((w) => w.active && w.kind === "distribution"), [store]);
+  const [whPick, setWhPick] = useState("");
+  const wh = dists.find((w) => w._id === whPick) ?? dists.find((w) => w.totals.units > 0) ?? dists[0] ?? null;
+  const options = useMemo(() => (wh && store ? lineOptions(store.lines, (l) => l.at[wh._id] ?? 0) : []), [store, wh]);
+  const avail = useMemo(() => new Map(options.map((o) => [o.key, o.max ?? 0])), [options]);
+
+  const [rows, setRows] = useState<Row[]>(() => [newRow()]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Field messages in red under each field: s<row> for the salesperson,
-  // v<row>_<item> / q<row>_<item> for a product line's size and quantity.
-  const { errors, check, clear } = useFieldErrors<string>();
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const clear = (k: string) => setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e));
+  const [seenWh, setSeenWh] = useState(wh?._id);
+  if (seenWh !== wh?._id) {
+    setSeenWh(wh?._id);
+    setRows([newRow()]);
+  }
 
-  useEffect(() => {
-    api
-      .listProducts()
-      .then((p) => setProducts([...p].sort((a, b) => a.name.localeCompare(b.name))))
-      .catch(() => setProducts([]));
-  }, []);
+  /** Units of a product on every card but one line. */
+  const takenElsewhere = (opt: string, lineKey: number) =>
+    rows.reduce((n, r) => n + r.lines.filter((l) => l.opt === opt && l.key !== lineKey).reduce((m, l) => m + (Number(l.qty) || 0), 0), 0);
+  const leftFor = (d: Draft) => (d.opt ? Math.max(0, (avail.get(d.opt) ?? 0) - takenElsewhere(d.opt, d.key)) : null);
 
-  const byId = useMemo(() => new Map(products.map((p) => [p._id, p])), [products]);
-  const inStore = useMemo(() => new Map(store.map((l) => [lineKey(l.product, l.variant ?? ""), l.inStore])), [store]);
-  /** The Warehouse is only checked once something has been received into it. */
-  const counted = store.length > 0;
-
-  /** What is going out per product line, across every person. */
-  const outgoing = useMemo(() => {
-    const m = new Map<string, number>();
-    rows.forEach((r) =>
-      r.items.forEach((it) => {
-        const q = Number(it.qty);
-        if (it.product && q > 0) m.set(lineKey(it.product, it.variant), (m.get(lineKey(it.product, it.variant)) ?? 0) + q);
-      })
-    );
-    return m;
-  }, [rows]);
-
-  const label = (k: string) => {
-    const [pid, vid] = k.split(":");
-    const p = byId.get(pid);
-    const v = p?.variants?.find((x) => x._id === vid);
-    return `${p?.name ?? "Product"}${v ? ` ${v.label}` : ""}`;
-  };
-  const over = [...outgoing].filter(([k, q]) => counted && q > (inStore.get(k) ?? 0));
-  const totalUnits = [...outgoing.values()].reduce((n, q) => n + q, 0);
-  const people = rows.filter((r) => r.staff && r.items.some((i) => i.product && Number(i.qty) > 0)).length;
   const taken = new Set(rows.map((r) => r.staff).filter(Boolean));
-
-  const setRow = (key: number, patch: Partial<DistRow>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const setItem = (rk: number, ik: number, patch: Partial<DistItem>) =>
-    setRows((rs) =>
-      rs.map((r) => (r.key === rk ? { ...r, items: r.items.map((i) => (i.key === ik ? { ...i, ...patch } : i)) } : r))
-    );
+  const people = rows.filter((r) => r.staff && r.lines.some((l) => l.opt && Number(l.qty) > 0)).length;
+  const units = rows.reduce((n, r) => n + r.lines.reduce((m, l) => m + (Number(l.qty) || 0), 0), 0);
 
   const save = async () => {
     setError(null);
-    const overKeys = new Set(over.map(([k]) => k));
-    const checks: Record<string, string | null> = {};
-    for (const r of rows) {
-      const products = r.items.filter((i) => i.product);
-      if (products.length && !r.staff) {
-        const what = byId.get(products[0].product)?.name ?? "these products";
-        checks[`s${r.key}`] = `Choose who gets ${what}.`;
-      }
-      for (const i of products) {
-        const p = byId.get(i.product);
-        const id = `${r.key}_${i.key}`;
-        checks[`v${id}`] = (p?.variants ?? []).length && !i.variant ? "Choose a size." : null;
-        const k = lineKey(i.product, i.variant);
-        checks[`q${id}`] = !(Number(i.qty) > 0)
-          ? "Enter a quantity of 1 or more."
-          : overKeys.has(k)
-            ? `More than the Warehouse holds (${inStore.get(k) ?? 0} left).`
-            : null;
-      }
+    const next: Record<string, string | undefined> = {};
+    const used = rows.filter((r) => r.staff || r.lines.some((l) => l.opt || l.qty));
+    if (!used.length) next[`s${rows[0].key}`] = "Choose a salesperson and what they get.";
+    for (const r of used) {
+      if (!r.staff) next[`s${r.key}`] = "Choose who gets these products.";
+      for (const [k, v] of Object.entries(lineErrors(r.lines, options, "out", leftFor))) if (v) next[k] = v;
     }
-    if (!check(checks)) return;
+    setErrors(next);
+    if (Object.values(next).some(Boolean)) return;
     setBusy(true);
     try {
-      const allocations = rows
-        .filter((r) => r.staff)
-        .map((r) => ({
-          staff: r.staff,
-          items: r.items
-            .filter((i) => i.product && Number(i.qty) > 0)
-            .map((i) => ({ product: i.product, variant: i.variant || null, qty: Number(i.qty) })),
-        }))
-        .filter((a) => a.items.length);
-      const res = await api.distributeStock({ allocations, note: note.trim() || undefined });
-      onSaved(res.people);
+      const res = await api.distributeStock({
+        warehouse: wh!._id,
+        note: note.trim() || undefined,
+        allocations: used.map((r) => ({ staff: r.staff, items: linesPayload(r.lines, options) })).filter((a) => a.items.length),
+      });
+      onSaved(`Allocated ${qty(units)} pcs from ${wh!.name} to ${res.people} salesperson${res.people === 1 ? "" : "s"}. They see it in the app straight away.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not distribute stock");
+      setError(e instanceof Error ? e.message : "Could not allocate stock");
     } finally {
       setBusy(false);
     }
@@ -132,207 +97,116 @@ export function DistributeDialog({
     <div className="modal-backdrop">
       <div className="modal-panel flex flex-col sm:max-w-4xl">
         <div className="flex items-start gap-3 border-b border-zinc-100 px-4 py-4 sm:px-5 dark:border-zinc-900">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+            <Split size={19} />
+          </span>
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold">Distribute stock</h2>
-            <p className="text-xs text-zinc-500">Allocate stock to salespeople - one or more products each.</p>
+            <h2 className="text-lg font-semibold leading-tight">Allocate stock to field staff</h2>
+            <p className="text-xs text-zinc-500">From a distribution warehouse - only what it holds, shared across everyone below.</p>
           </div>
-          <button onClick={onClose} className="ml-auto shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900">
+          <button onClick={onClose} className="ml-auto shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900" aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
-        <div className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
-          {rows.map((r, ri) => (
-            <div key={r.key} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-              <div className="mb-2 flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-white">
-                  {ri + 1}
-                </span>
-                <Select
-                  value={r.staff}
-                  onChange={(e) => {
-                    setRow(r.key, { staff: e.target.value });
-                    clear(`s${r.key}`);
-                  }}
-                  aria-label="Salesperson"
-                  className="min-w-0 flex-1"
-                >
-                  <option value="">Salesperson…</option>
-                  {staff
-                    .filter((s) => s._id === r.staff || !taken.has(s._id))
-                    .map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {`${s.name} · ${s.mobile}`}
-                      </option>
-                    ))}
-                </Select>
-                {rows.length > 1 && (
-                  <button
-                    onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-                    className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-900"
-                    title="Remove this salesperson"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
-              </div>
-              {errors[`s${r.key}`] && (
-                <div className="-mt-1 mb-2 sm:pl-8">
-                  <FieldError message={errors[`s${r.key}`]} />
-                </div>
-              )}
-
-              <div className="space-y-2 sm:pl-8">
-                {r.items.map((it) => {
-                  const p = byId.get(it.product);
-                  const left = it.product ? inStore.get(lineKey(it.product, it.variant)) : undefined;
-                  return (
-                    <div key={it.key}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Select
-                        value={it.product}
-                        onChange={(e) => {
-                          setItem(r.key, it.key, { product: e.target.value, variant: "" });
-                          clear(`v${r.key}_${it.key}`);
-                          clear(`q${r.key}_${it.key}`);
-                        }}
-                        aria-label="Product"
-                        className="min-w-0 flex-1 sm:min-w-56"
-                      >
-                        <option value="">Product…</option>
-                        {products.map((x) => (
-                          <option key={x._id} value={x._id}>
-                            {x.name}
-                          </option>
-                        ))}
-                      </Select>
-                      {!!p?.variants?.length && (
-                        <Select
-                          value={it.variant}
-                          onChange={(e) => {
-                            setItem(r.key, it.key, { variant: e.target.value });
-                            clear(`v${r.key}_${it.key}`);
-                            clear(`q${r.key}_${it.key}`);
-                          }}
-                          aria-label="Size"
-                          className="w-32"
-                        >
-                          <option value="">Size…</option>
-                          {(p.variants ?? []).map((v) => (
-                            <option key={v._id} value={v._id}>
-                              {v.label}
-                            </option>
-                          ))}
-                        </Select>
-                      )}
-                      <input
-                        value={it.qty}
-                        onChange={(e) => {
-                          setItem(r.key, it.key, { qty: asInteger(e.target.value, 6) });
-                          clear(`q${r.key}_${it.key}`);
-                        }}
-                        maxLength={6}
-                        inputMode="numeric"
-                        placeholder="Qty"
-                        aria-label="Quantity"
-                        aria-invalid={!!errors[`q${r.key}_${it.key}`]}
-                        className={`filter-control w-20 text-right ${errors[`q${r.key}_${it.key}`] ? "border-red-500!" : ""}`}
-                      />
-                      {counted && left !== undefined && <span className="text-xs text-zinc-500">{left} in Warehouse</span>}
+        <div className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          {loadError ? <p className="text-sm text-red-600">{loadError}</p> : null}
+          {!store ? (
+            <LoadingBlock fill={false} />
+          ) : !dists.length ? (
+            <p className="text-sm text-zinc-500">No distribution warehouse is open. Open one under Warehouses first.</p>
+          ) : (
+            <>
+              <WarehousePicker
+                warehouses={dists}
+                value={wh?._id ?? ""}
+                onChange={setWhPick}
+                label="Allocate from"
+                disabledReason={(w) => (w.totals.units > 0 ? null : "Holds no stock - transfer some in first")}
+              />
+              {rows.map((r, ri) => (
+                <div key={r.key} className="rounded-2xl border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+                  <div className="mb-2 flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-white">{ri + 1}</span>
+                    <Select
+                      value={r.staff}
+                      onValueChange={(v) => {
+                        setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, staff: v } : x)));
+                        clear(`s${r.key}`);
+                      }}
+                      options={staff
+                        .filter((s) => s._id === r.staff || !taken.has(s._id))
+                        .map((s) => ({ value: s._id, label: s.name, hint: s.mobile }))}
+                      placeholder="Choose salesperson…"
+                      isSearch
+                      searchPlaceholder="Search name or mobile…"
+                      aria-label="Salesperson"
+                      className={`min-w-0 flex-1 ${errors[`s${r.key}`] ? "border-red-500!" : ""}`}
+                    />
+                    {rows.length > 1 && (
                       <button
-                        onClick={() =>
-                          setRow(r.key, { items: r.items.length > 1 ? r.items.filter((x) => x.key !== it.key) : r.items })
-                        }
+                        onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
                         className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-900"
-                        title="Remove product"
+                        title="Remove this salesperson"
+                        aria-label="Remove this salesperson"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
-                    </div>
-                    <FieldError message={errors[`v${r.key}_${it.key}`]} />
-                    <FieldError message={errors[`q${r.key}_${it.key}`]} />
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                  <div className="sm:pl-9">
+                    <FieldError message={errors[`s${r.key}`]} />
+                    <LinesEditor
+                      options={options}
+                      lines={r.lines}
+                      setLines={(fn) => setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, lines: fn(x.lines) } : x)))}
+                      mode="out"
+                      errors={errors}
+                      clear={clear}
+                      maxOf={leftFor}
+                      emptyText={`${wh?.name ?? "This warehouse"} holds no stock to allocate. Transfer stock in first.`}
+                    />
+                  </div>
+                </div>
+              ))}
+              {options.length > 0 && (
                 <button
-                  onClick={() => setRow(r.key, { items: [...r.items, emptyItem()] })}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-400"
+                  onClick={() => setRows((rs) => [...rs, newRow()])}
+                  disabled={taken.size >= staff.length}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 py-2.5 text-sm font-medium text-zinc-600 hover:border-brand-400 hover:text-brand-700 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300"
                 >
-                  <Plus size={13} /> Add product
+                  <Plus size={15} /> Add salesperson
                 </button>
-              </div>
-            </div>
-          ))}
-
-          <button
-            onClick={() => setRows((rs) => [...rs, { key: nextKey(), staff: "", items: [emptyItem()] }])}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 py-2.5 text-sm font-medium text-zinc-600 hover:border-brand-400 hover:text-brand-700 dark:border-zinc-700 dark:text-zinc-300"
-          >
-            <Plus size={15} /> Add salesperson
-          </button>
-
-          {/* Running total per product against Warehouse stock. */}
-          {outgoing.size > 0 && (
-            <div className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900/60">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Going out</div>
-              <div className="flex flex-wrap gap-2">
-                {[...outgoing].map(([k, q]) => {
-                  const left = inStore.get(k) ?? 0;
-                  const bad = counted && q > left;
-                  return (
-                    <span
-                      key={k}
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
-                        bad
-                          ? "bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/40 dark:text-red-400 dark:ring-red-900"
-                          : "bg-white text-zinc-700 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-200 dark:ring-zinc-800"
-                      }`}
-                    >
-                      {label(k)}: {q}
-                      {counted ? ` of ${left}` : ""}
-                    </span>
-                  );
-                })}
-              </div>
-              {!counted && (
-                <p className="mt-2 text-xs text-zinc-500">
-                  The Warehouse is not being counted yet, so this is not checked against it. Record what you hold with
-                  Receive stock first.
-                </p>
               )}
-            </div>
-          )}
-
-          <label className="block text-sm">
-            <span className="mb-1 block text-xs text-zinc-500">Note (optional)</span>
-            <input
-              value={note}
-              onChange={(e) => setNote(asNote(e.target.value, LIMITS.reason))}
-              maxLength={LIMITS.reason}
-              placeholder="e.g. Week 46 allocation"
-              className="filter-control"
-            />
-          </label>
-
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          {over.length > 0 && (
-            <p className="text-sm text-red-600">More than the Warehouse holds: {over.map(([k]) => label(k)).join(", ")}.</p>
+              <label className="block text-sm">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-500">Note (optional)</span>
+                <input
+                  value={note}
+                  onChange={(e) => setNote(asNote(e.target.value, LIMITS.reason))}
+                  maxLength={LIMITS.reason}
+                  placeholder="e.g. Week 50 allocation"
+                  className="filter-control"
+                />
+              </label>
+              {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-400">{error}</p>}
+            </>
           )}
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-5 dark:border-zinc-900">
           <span className="text-xs text-zinc-500 sm:mr-auto">
-            {people} salesperson{people === 1 ? "" : "s"} · {totalUnits} units
+            {wh ? `${wh.name} → ` : ""}
+            {people} salesperson{people === 1 ? "" : "s"} · {qty(units)} pcs · {localDay()}
           </span>
           <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900">
             Cancel
           </button>
           <button
             onClick={save}
-            disabled={busy || people === 0 || over.length > 0}
+            disabled={busy || people === 0 || !options.length}
             className="rounded-lg bg-brand-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
           >
-            {busy ? "Distributing…" : "Distribute"}
+            {busy ? "Allocating…" : "Allocate"}
           </button>
         </div>
       </div>

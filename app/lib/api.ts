@@ -1363,29 +1363,74 @@ export type StockLine = {
   value: number;
 };
 
-/** One product line in the stock in-charge's central store. */
+/** main: receives from suppliers (Gokak). distribution: allocates to field staff (Chamarajanagar). */
+export type WarehouseKind = "main" | "distribution";
+
+/** What a warehouse (or all of them) took in, sent out and holds. */
+export type WarehouseTotals = {
+  products: number;
+  units: number;
+  value: number;
+  received: number;
+  adjusted: number;
+  transferIn: number;
+  transferOut: number;
+  issued: number;
+  returned: number;
+  /** Lines with 20% or less of what came in left. */
+  low: number;
+  out: number;
+};
+
+export type Warehouse = {
+  _id: string;
+  name: string;
+  code: string;
+  kind: WarehouseKind;
+  district: string;
+  address: string;
+  active: boolean;
+  sort: number;
+  /** Its first entry; null while nothing has moved through it. */
+  since: string | null;
+  totals: WarehouseTotals;
+};
+
+export type StockStatus = "ok" | "low" | "out";
+
+/** One product line in a warehouse, or across all of them. */
 export type StoreLine = {
   product: string;
   variant: string | null;
   name: string;
   unit: string;
+  /** From suppliers. */
   received: number;
   adjusted: number;
-  /** Issued to field staff since the store was first counted. */
+  /** From / to other warehouses (cancel out across all of them). */
+  transferIn: number;
+  transferOut: number;
+  /** Allocated to field staff. */
   issued: number;
   /** Handed back by field staff. */
   returned: number;
-  /** received + adjusted - issued + returned. */
+  /** received + adjusted + transferIn - transferOut - issued + returned. */
   inStore: number;
   price: number;
   value: number;
+  status: StockStatus;
+  /** How much sits in each warehouse, by warehouse id. */
+  at: Record<string, number>;
 };
 
 export type StoreEntryType = "receive" | "adjust";
 
 export type StoreMovement = {
   _id: string;
-  type: StoreEntryType;
+  type: StoreEntryType | "transfer_out" | "transfer_in";
+  warehouse?: string;
+  warehouseName?: string;
+  otherWarehouseName?: string;
   product: string;
   variant: string | null;
   productName: string;
@@ -1397,15 +1442,19 @@ export type StoreMovement = {
 };
 
 /** One kind of stock movement in the history. */
-export type StockHistoryKind = "receive" | "store_adjust" | "opening" | "issue" | "return" | "adjust" | "sale";
+export type StockHistoryKind = "receive" | "transfer" | "store_adjust" | "opening" | "issue" | "return" | "adjust" | "sale";
 
 /** One entry in the stock history: who, what, how many, and who recorded it. */
 export type StockHistoryEntry = {
   id: string;
   kind: StockHistoryKind;
   at: string;
-  /** The salesperson it concerns; null for central stock entries. */
+  /** The salesperson it concerns; null for warehouse entries. */
   staff: { _id: string; name: string; mobile: string } | null;
+  /** The warehouse it happened at: received into, corrected in, allocated from, returned to - a transfer's source. */
+  warehouse: { _id: string; name: string; kind: WarehouseKind } | null;
+  /** A transfer's destination. */
+  toWarehouse: { _id: string; name: string; kind: WarehouseKind } | null;
   product: string;
   variant: string | null;
   name: string;
@@ -1432,16 +1481,20 @@ export type StockHistory = {
 };
 
 export type StoreStock = {
-  /** The store's first entry; null until stock is first received. */
+  /** The first entry in scope; null until stock is first received. */
   since: string | null;
+  /** The warehouse asked for, or null for all of them combined. */
+  warehouse: string | null;
+  warehouses: Warehouse[];
   lines: StoreLine[];
   history: StoreMovement[];
-  totals: { products: number; units: number; value: number; received: number; issued: number };
+  totals: WarehouseTotals;
 };
 
 export type StockMovement = {
   _id: string;
   type: StockEntryType;
+  warehouse?: string | null;
   product: string;
   variant: string | null;
   productName: string;
@@ -1977,6 +2030,7 @@ export const api = {
       body: JSON.stringify(visitDate === undefined ? { agronomistId } : { agronomistId, visitDate }),
     }),
   listUserCrops: (userId: string) => json<Crop[]>(`/api/users/${userId}/crops`),
+
   addUserCrop: (
     userId: string,
     body: { name: string; variety?: string; dop?: string | null; area?: number | null }
@@ -2415,6 +2469,8 @@ export const api = {
   staffStock: (id: string) => json<StaffStock>(`/api/stock/staff/${id}`),
   /** Split central stock across several salespeople in one go. */
   distributeStock: (body: {
+    /** The distribution warehouse it comes out of. */
+    warehouse: string;
     allocations: { staff: string; items: { product: string; variant?: string | null; qty: number }[] }[];
     note?: string;
     at?: string;
@@ -2423,6 +2479,7 @@ export const api = {
   stockHistory: (params: {
     kind?: StockHistoryKind[];
     staff?: string;
+    warehouse?: string;
     product?: string;
     from?: string;
     to?: string;
@@ -2432,6 +2489,7 @@ export const api = {
     const q = new URLSearchParams();
     if (params.kind?.length) q.set("kind", params.kind.join(","));
     if (params.staff) q.set("staff", params.staff);
+    if (params.warehouse) q.set("warehouse", params.warehouse);
     if (params.product) q.set("product", params.product);
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);
@@ -2439,9 +2497,30 @@ export const api = {
     q.set("limit", String(params.limit ?? 50));
     return json<StockHistory>(`/api/stock/history?${q.toString()}`);
   },
-  /** The stock in-charge's central store. */
-  storeStock: () => json<StoreStock>("/api/stock/store"),
+  /** The warehouses: all combined, or one (with `warehouse`). */
+  storeStock: (warehouse?: string) =>
+    json<StoreStock>(`/api/stock/store${warehouse ? `?warehouse=${encodeURIComponent(warehouse)}` : ""}`),
+  listWarehouses: () => json<Warehouse[]>("/api/stock/warehouses"),
+  createWarehouse: (body: { name: string; code: string; kind: WarehouseKind; district?: string; address?: string }) =>
+    json<Warehouse>("/api/stock/warehouses", { method: "POST", body: JSON.stringify(body) }),
+  updateWarehouse: (
+    id: string,
+    body: Partial<{ name: string; kind: WarehouseKind; district: string; address: string; active: boolean; sort: number }>
+  ) => json<Warehouse>(`/api/stock/warehouses/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  /** Move stock between warehouses (Gokak → Chamarajanagar). */
+  transferStock: (body: {
+    from: string;
+    to: string;
+    items: { product: string; variant?: string | null; qty: number }[];
+    note?: string;
+    at?: string;
+  }) =>
+    json<{ transferId: string; from: string; to: string; lines: number; units: number }>("/api/stock/transfer", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   addStoreStock: (body: {
+    warehouse: string;
     type: StoreEntryType;
     items: { product: string; variant?: string | null; qty: number }[];
     note?: string;
@@ -2450,6 +2529,8 @@ export const api = {
   addStock: (body: {
     staff: string;
     type: StockEntryType;
+    /** Issue / return: the distribution warehouse. */
+    warehouse?: string;
     items: { product: string; variant?: string | null; qty: number }[];
     note?: string;
     at?: string;

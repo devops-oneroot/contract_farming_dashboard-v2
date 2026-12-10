@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ClipboardCheck, History, PackagePlus, PenLine, ShoppingCart, SlidersHorizontal, Undo2, Warehouse, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ClipboardCheck, History, PackagePlus, PenLine, ShoppingCart, SlidersHorizontal, Truck, Undo2, Warehouse, type LucideIcon } from "lucide-react";
 
-import { api, type Product, type StockHistory, type StockHistoryEntry, type StockHistoryKind } from "../lib/api";
+import { api, type Product, type StockHistory, type StockHistoryEntry, type StockHistoryKind, type Warehouse as WarehouseRow } from "../lib/api";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { LoadingBlock } from "../components/loading";
@@ -21,10 +21,17 @@ export const KIND_META: Record<
   { label: string; short: string; icon: LucideIcon; tone: string; sign: 1 | -1 }
 > = {
   receive: {
-    label: "Received into Warehouse",
+    label: "Received from supplier",
     short: "Received",
     icon: ArrowDownToLine,
     tone: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:ring-indigo-900",
+    sign: 1,
+  },
+  transfer: {
+    label: "Transferred between warehouses",
+    short: "Transfer",
+    icon: Truck,
+    tone: "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:ring-violet-900",
     sign: 1,
   },
   store_adjust: {
@@ -49,7 +56,7 @@ export const KIND_META: Record<
     sign: 1,
   },
   return: {
-    label: "Returned to Warehouse",
+    label: "Returned to warehouse",
     short: "Returned",
     icon: Undo2,
     tone: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
@@ -71,8 +78,8 @@ export const KIND_META: Record<
   },
 };
 
-/** The warehouse as a place, used in the From → To flow. */
-const WAREHOUSE = "Warehouse";
+/** A warehouse's name, or a plain "Warehouse" for an entry that names none. */
+const whName = (w: StockHistoryEntry["warehouse"]) => w?.name ?? "Warehouse";
 
 /**
  * Where the stock moved FROM and TO, so each entry reads as a clear hand-off.
@@ -82,15 +89,17 @@ export function flowOf(e: StockHistoryEntry): { from: string; to: string; correc
   const who = e.staff?.name ?? "a salesperson";
   switch (e.kind) {
     case "receive":
-      return { from: "Supplier", to: WAREHOUSE };
+      return { from: "Supplier", to: whName(e.warehouse) };
+    case "transfer":
+      return { from: whName(e.warehouse), to: whName(e.toWarehouse) };
     case "store_adjust":
-      return { from: WAREHOUSE, to: WAREHOUSE, correction: true };
+      return { from: whName(e.warehouse), to: whName(e.warehouse), correction: true };
     case "issue":
-      return { from: WAREHOUSE, to: who };
+      return { from: whName(e.warehouse), to: who };
     case "opening":
       return { from: "Opening count", to: who };
     case "return":
-      return { from: who, to: WAREHOUSE };
+      return { from: who, to: whName(e.warehouse) };
     case "adjust":
       return { from: who, to: who, correction: true };
     case "sale":
@@ -98,7 +107,7 @@ export function flowOf(e: StockHistoryEntry): { from: string; to: string; correc
   }
 }
 
-const KIND_ORDER: StockHistoryKind[] = ["receive", "issue", "return", "sale", "opening", "adjust", "store_adjust"];
+const KIND_ORDER: StockHistoryKind[] = ["receive", "transfer", "issue", "return", "sale", "opening", "adjust", "store_adjust"];
 
 const item = (e: StockHistoryEntry) => `${e.name}${e.unit ? ` (${e.unit})` : ""}`;
 const pcs = (n: number) => `${qty(Math.abs(n))} pc${Math.abs(n) === 1 ? "" : "s"}`;
@@ -108,15 +117,17 @@ export function sentence(e: StockHistoryEntry) {
   const who = e.staff?.name ?? "a salesperson";
   switch (e.kind) {
     case "receive":
-      return `Received ${pcs(e.qty)} of ${item(e)} into the Warehouse`;
+      return `Received ${pcs(e.qty)} of ${item(e)} into ${whName(e.warehouse)}`;
+    case "transfer":
+      return `Sent ${pcs(e.qty)} of ${item(e)} from ${whName(e.warehouse)} to ${whName(e.toWarehouse)}`;
     case "store_adjust":
-      return `Warehouse ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
+      return `${whName(e.warehouse)} ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
     case "issue":
-      return `Allocated ${pcs(e.qty)} of ${item(e)} to ${who}`;
+      return `Allocated ${pcs(e.qty)} of ${item(e)} from ${whName(e.warehouse)} to ${who}`;
     case "opening":
       return `Opening count of ${pcs(e.qty)} of ${item(e)} for ${who}`;
     case "return":
-      return `${who} returned ${pcs(e.qty)} of ${item(e)} to the Warehouse`;
+      return `${who} returned ${pcs(e.qty)} of ${item(e)} to ${whName(e.warehouse)}`;
     case "adjust":
       return `${who}'s stock ${e.qty < 0 ? "reduced" : "increased"} by ${pcs(e.qty)} of ${item(e)}`;
     case "sale":
@@ -136,6 +147,8 @@ function ByChip({ e }: { e: StockHistoryEntry }) {
         ? "Returned by"
         : e.kind === "sale"
           ? "Sold by"
+          : e.kind === "transfer"
+            ? "Sent by"
           : e.kind === "receive"
             ? "Received by"
             : e.kind === "opening"
@@ -175,8 +188,9 @@ function Flow({ e }: { e: StockHistoryEntry }) {
       </span>
     );
   };
+  const places = new Set([e.warehouse?.name ?? "Warehouse", e.toWarehouse?.name].filter(Boolean));
   const kindOf = (name: string): "warehouse" | "person" | "buyer" | "muted" => {
-    if (name === WAREHOUSE) return "warehouse";
+    if (places.has(name) && e.kind !== "sale") return "warehouse";
     if (name === "Supplier" || name === "Opening count") return "muted";
     if (e.kind === "sale" && name === f.to) return "buyer";
     return "person";
@@ -235,6 +249,8 @@ export function StockHistoryView({
 }) {
   const [kind, setKind] = useState<StockHistoryKind | "">("");
   const [person, setPerson] = useState(fixedStaff ?? "");
+  const [warehouse, setWarehouse] = useState("");
+  const [warehouses, setWarehouses] = useState<WarehouseRow[]>([]);
   const [product, setProduct] = useState("");
   // The dates come from the bar under the top bar, shared with every screen.
   const { from, to } = useDateRange();
@@ -260,17 +276,19 @@ export function StockHistoryView({
       .listProducts()
       .then((p) => setProducts([...p].sort((a, b) => a.name.localeCompare(b.name))))
       .catch(() => setProducts([]));
-  }, []);
+    if (!fixedStaff) api.listWarehouses().then(setWarehouses).catch(() => setWarehouses([]));
+  }, [fixedStaff]);
 
   const filters = useMemo(
     () => ({
       kind: kind ? [kind] : undefined,
       staff: person || undefined,
+      warehouse: warehouse || undefined,
       product: product || undefined,
       from: from || undefined,
       to: to || undefined,
     }),
-    [kind, person, product, from, to]
+    [kind, person, warehouse, product, from, to]
   );
 
   useEffect(() => {
@@ -297,11 +315,12 @@ export function StockHistoryView({
   }, []);
 
   // The bar's Clear filter clears the dates itself, then calls `clear`.
-  const filtered = !!(kind || (!fixedStaff && person) || product);
+  const filtered = !!(kind || (!fixedStaff && person) || warehouse || product);
   const clear = () => {
     setLoading(true);
     setPage(1);
     setKind("");
+    setWarehouse("");
     if (!fixedStaff) setPerson("");
     setProduct("");
   };
@@ -323,7 +342,9 @@ export function StockHistoryView({
   const columns: ExportColumn<StockHistoryEntry>[] = [
     { key: "at", label: "Date & time", value: (e) => new Date(e.at) },
     { key: "kind", label: "Type", value: (e) => KIND_META[e.kind].short },
-    { key: "staff", label: "Salesperson", value: (e) => e.staff?.name ?? "Warehouse" },
+    { key: "warehouse", label: "Warehouse", value: (e) => e.warehouse?.name ?? "" },
+    { key: "toWarehouse", label: "To warehouse", value: (e) => e.toWarehouse?.name ?? "", checked: false },
+    { key: "staff", label: "Salesperson", value: (e) => e.staff?.name ?? "" },
     { key: "from", label: "From", value: (e) => flowOf(e).from },
     { key: "to", label: "To", value: (e) => flowOf(e).to },
     { key: "staffMobile", label: "Salesperson mobile", value: (e) => e.staff?.mobile ?? "", checked: false },
@@ -365,6 +386,19 @@ export function StockHistoryView({
             ))}
           </Select>
         </label>
+        {!fixedStaff && warehouses.length > 0 && (
+          <label className="filter-field">
+            <span className="filter-label">Warehouse</span>
+            <Select value={warehouse} onChange={(e) => pick(setWarehouse)(e.target.value)} aria-label="Warehouse">
+              <option value="">All warehouses</option>
+              {warehouses.map((w) => (
+                <option key={w._id} value={w._id}>
+                  {w.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
         {!fixedStaff && (
           <label className="filter-field">
             <span className="filter-label">Salesperson</span>
@@ -434,7 +468,8 @@ export function StockHistoryView({
               {data?.total ? `${qty(data.total)} entries` : ""}
               {filtered ? " (filtered)" : ""}
             </span>
-            {t.receive ? <span>Added: <b className="tabular-nums">{pcs(t.receive.qty)}</b></span> : null}
+            {t.receive ? <span>From suppliers: <b className="tabular-nums">{pcs(t.receive.qty)}</b></span> : null}
+            {t.transfer ? <span>Transferred: <b className="tabular-nums">{pcs(t.transfer.qty)}</b></span> : null}
             {t.issue ? <span>Allocated to staff: <b className="tabular-nums">{pcs(t.issue.qty)}</b></span> : null}
             {t.return ? <span>Back: <b className="tabular-nums">{pcs(t.return.qty)}</b></span> : null}
             {t.sale ? (
@@ -461,6 +496,7 @@ export function StockHistoryView({
             // The day at a glance (this page's entries for the day).
             const sum = (ks: StockHistoryKind[]) => entries.filter((e) => ks.includes(e.kind)).reduce((n, e) => n + Math.abs(e.qty), 0);
             const received = sum(["receive"]);
+            const moved = sum(["transfer"]);
             const issued = sum(["issue"]);
             const returned = sum(["return"]);
             const sold = sum(["sale"]);
@@ -471,7 +507,8 @@ export function StockHistoryView({
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900/50">
                 <span className="font-semibold">{dayTitle(day)}</span>
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500">
-                  {received ? <span className="text-indigo-700 dark:text-indigo-300">↓ {pcs(received)} added</span> : null}
+                  {received ? <span className="text-indigo-700 dark:text-indigo-300">↓ {pcs(received)} received</span> : null}
+                  {moved ? <span className="text-violet-700 dark:text-violet-300">⇄ {pcs(moved)} transferred</span> : null}
                   {issued ? <span className="text-blue-700 dark:text-blue-300">↑ {pcs(issued)} allocated</span> : null}
                   {returned ? <span className="text-amber-700 dark:text-amber-300">↩ {pcs(returned)} returned</span> : null}
                   {sold ? (
@@ -489,6 +526,7 @@ export function StockHistoryView({
                 {entries.map((e) => {
                   const M = KIND_META[e.kind];
                   const signed = e.kind === "adjust" || e.kind === "store_adjust" ? e.qty : M.sign * Math.abs(e.qty);
+                  const moving = e.kind === "transfer";
                   return (
                     <li key={e.id} className="flex items-start gap-3 px-4 py-3">
                       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${M.tone}`}>
@@ -517,11 +555,15 @@ export function StockHistoryView({
                       </div>
                       <span
                         className={`shrink-0 rounded-lg px-2 py-1 text-sm font-semibold tabular-nums ${
-                          signed < 0 ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400"
+                          moving
+                            ? "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300"
+                            : signed < 0
+                              ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                              : "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400"
                         }`}
-                        title={e.staff ? `Change to ${e.staff.name}'s stock` : "Change to the Warehouse"}
+                        title={moving ? "Moved between warehouses" : e.staff ? `Change to ${e.staff.name}'s stock` : `Change to ${e.warehouse?.name ?? "the warehouse"}`}
                       >
-                        {signed > 0 ? "+" : "−"}
+                        {moving ? "⇄ " : signed > 0 ? "+" : "−"}
                         {qty(Math.abs(signed))}
                       </span>
                     </li>
@@ -548,7 +590,8 @@ export function StockHistoryView({
         />
       )}
       <p className="text-xs text-zinc-400">
-        + adds to the holder&apos;s stock, − takes from it. Allocations take from the Warehouse; returns put it back.
+        + adds to the holder&apos;s stock, − takes from it, ⇄ moves it between warehouses. Suppliers deliver to the main
+        warehouse, transfers carry it on, and allocations go out from a distribution warehouse; returns go back to it.
         Sales are recorded by the salesperson in the app.
       </p>
     </div>

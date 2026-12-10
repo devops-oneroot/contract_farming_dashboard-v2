@@ -7,25 +7,40 @@ import {
   AlertTriangle,
   ArrowRight,
   Boxes,
+  Building2,
+  ChevronRight,
+  Factory,
   History,
   IndianRupee,
   LayoutGrid,
   PackageCheck,
   PackageOpen,
-  Plus,
+  PackagePlus,
   Search,
+  ShoppingCart,
   SlidersHorizontal,
   Split,
   Trophy,
+  Truck,
+  Undo2,
   Users,
-  Warehouse,
+  Warehouse as WarehouseIcon,
 } from "lucide-react";
 
-import { api, type ProductStockRow, type StockHistory, type StockSummaryRow, type StoreStock } from "../lib/api";
+import {
+  api,
+  type ProductStockRow,
+  type StockHistory,
+  type StockSummaryRow,
+  type StoreLine,
+  type StoreStock,
+  type Warehouse,
+} from "../lib/api";
 import { Select } from "../components/ui";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
-import { ActionBtn, EntryDialog, fmtDate, inr, qty, Stat, type EntryTarget } from "./stock-ui";
+import { ActionBtn, fmtDate, inr, qty, Stat } from "./stock-ui";
+import { EntryDialog, KIND_HINT, KIND_LABEL, TransferDialog, WarehousesDialog, type EntryTarget } from "./stock-forms";
 import { DistributeDialog } from "./distribute-dialog";
 import { usePerm } from "../lib/use-perm";
 import { RecentActivity, StockHistoryView } from "./stock-history";
@@ -52,13 +67,6 @@ const pcs = (n: number) => `${qty(n)} pc${Math.round(Math.abs(n)) === 1 ? "" : "
 const signed = (n: number) => (n > 0 ? `+${qty(n)}` : n < 0 ? `−${qty(-n)}` : "0");
 const pctOf = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
-/** A Warehouse line's state: out, running low (≤ 20% of what came in) or fine. */
-function lineStatus(l: { inStore: number; received: number; adjusted: number }) {
-  if (l.inStore <= 0) return "out" as const;
-  const inflow = l.received + l.adjusted;
-  if (inflow > 0 && l.inStore / inflow <= 0.2) return "low" as const;
-  return "ok" as const;
-}
 const STATUS_CHIP = {
   out: { label: "Out of stock", cls: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" },
   low: { label: "Running low", cls: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300" },
@@ -67,14 +75,201 @@ const STATUS_CHIP = {
 
 type PeopleFilter = "all" | "holding" | "short" | "idle" | "notStarted";
 type PeopleSort = "name" | "inHand" | "value" | "sold" | "amount" | "through";
+type DialogState =
+  | { kind: "entry"; target: EntryTarget; type: "receive" | "adjust" | "issue" | "return" | "opening" }
+  | { kind: "transfer" }
+  | { kind: "distribute" }
+  | { kind: "warehouses" }
+  | null;
+
+/** One stage of the supplier → warehouse → staff → farmer pipeline. */
+function Stage({
+  icon: Icon,
+  tone,
+  title,
+  sub,
+  value,
+  foot,
+}: {
+  icon: typeof Truck;
+  tone: string;
+  title: string;
+  sub: string;
+  value: string;
+  foot?: string;
+}) {
+  return (
+    <div className="flex min-w-[10.5rem] flex-1 items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+        <Icon size={17} />
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{title}</div>
+        <div className="truncate text-base font-bold tabular-nums leading-tight">{value}</div>
+        <div className="truncate text-[11px] text-zinc-500" title={foot ? `${sub} · ${foot}` : sub}>
+          {sub}
+          {foot ? ` · ${foot}` : ""}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Arrow({ label }: { label: string }) {
+  return (
+    <div className="flex shrink-0 flex-col items-center justify-center px-1 text-zinc-400">
+      <span className="whitespace-nowrap text-[10px] font-semibold tabular-nums text-zinc-500">{label}</span>
+      <ArrowRight size={16} />
+    </div>
+  );
+}
+
+/**
+ * One warehouse: what it holds and everything that moved it - from suppliers,
+ * in and out between warehouses, out to field staff and back - so the closing
+ * figure reads straight off the card.
+ */
+function WarehouseCard({
+  w,
+  share,
+  onAction,
+  perm,
+}: {
+  w: Warehouse;
+  share: number;
+  onAction: (a: "receive" | "transfer" | "allocate" | "adjust") => void;
+  perm: { add: boolean; edit: boolean };
+}) {
+  const t = w.totals;
+  const main = w.kind === "main";
+  const rows: { label: string; value: number; sign: 1 | -1 | 0; icon: typeof Truck; show: boolean }[] = [
+    { label: "From suppliers", value: t.received, sign: 1, icon: PackagePlus, show: main || t.received > 0 },
+    { label: "Transferred in", value: t.transferIn, sign: 1, icon: Truck, show: !main || t.transferIn > 0 },
+    { label: "Transferred out", value: t.transferOut, sign: -1, icon: Truck, show: main || t.transferOut > 0 },
+    { label: "Allocated to staff", value: t.issued, sign: -1, icon: Split, show: !main || t.issued > 0 },
+    { label: "Returned by staff", value: t.returned, sign: 1, icon: Undo2, show: !main || t.returned > 0 },
+    { label: "Corrections", value: t.adjusted, sign: 0, icon: SlidersHorizontal, show: t.adjusted !== 0 },
+  ];
+  const inflow = t.received + t.transferIn + t.returned + Math.max(t.adjusted, 0);
+  return (
+    <div className={`card flex flex-col overflow-hidden border-t-4 ${main ? "border-t-indigo-500" : "border-t-teal-500"} ${w.active ? "" : "opacity-60"}`}>
+      <div className="flex items-start gap-3 px-4 pt-4">
+        <span
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+            main ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300"
+          }`}
+        >
+          {main ? <Building2 size={20} /> : <WarehouseIcon size={20} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="truncate text-base font-semibold">{w.name}</h3>
+            <span className="rounded bg-zinc-100 px-1.5 py-px font-mono text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{w.code}</span>
+            <span
+              className={`rounded-full px-2 py-px text-[10px] font-semibold ${
+                main ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300"
+              }`}
+            >
+              {KIND_LABEL[w.kind]}
+            </span>
+            {!w.active && <span className="rounded-full bg-red-50 px-2 py-px text-[10px] font-semibold text-red-700">Closed</span>}
+          </div>
+          <p className="truncate text-xs text-zinc-500">
+            {KIND_HINT[w.kind]}
+            {w.district ? ` · ${w.district}` : ""}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 px-4 pt-3">
+        <div className="col-span-1">
+          <div className="text-[11px] uppercase tracking-wide text-zinc-500">In stock</div>
+          <div className="text-2xl font-bold tabular-nums leading-tight">{qty(t.units)}</div>
+          <div className="text-[11px] text-zinc-500">pcs · {Math.round(share * 100)}% of all</div>
+        </div>
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-zinc-500">Value</div>
+          <div className="text-lg font-semibold tabular-nums leading-tight">{inr(t.value)}</div>
+          <div className="text-[11px] text-zinc-500">at catalog price</div>
+        </div>
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-zinc-500">Products</div>
+          <div className="text-lg font-semibold tabular-nums leading-tight">{qty(t.products)}</div>
+          <div className="flex flex-wrap gap-1 text-[10px]">
+            {t.low ? <span className="rounded bg-amber-50 px-1 font-medium text-amber-700 dark:bg-amber-950 dark:text-amber-300">{t.low} low</span> : null}
+            {t.out ? <span className="rounded bg-red-50 px-1 font-medium text-red-700 dark:bg-red-950 dark:text-red-300">{t.out} out</span> : null}
+            {!t.low && !t.out ? <span className="text-zinc-500">all healthy</span> : null}
+          </div>
+        </div>
+      </div>
+
+      <dl className="mx-4 mt-3 space-y-1.5 border-t border-dashed border-zinc-200 pt-3 text-xs dark:border-zinc-800">
+        {rows
+          .filter((r) => r.show)
+          .map((r) => {
+            const v = r.sign === 0 ? r.value : r.value * r.sign;
+            return (
+              <div key={r.label} className="flex items-center gap-2">
+                <r.icon size={12} className="shrink-0 text-zinc-400" />
+                <dt className="min-w-0 flex-1 text-zinc-600 dark:text-zinc-400">{r.label}</dt>
+                <span className="h-1 w-16 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                  <span
+                    className={`block h-full rounded-full ${v < 0 ? "bg-red-400" : "bg-green-500"}`}
+                    style={{ width: `${Math.min(1, pctOf(Math.abs(r.value), inflow)) * 100}%` }}
+                  />
+                </span>
+                <dd className={`w-16 text-right font-semibold tabular-nums ${v < 0 ? "text-red-600" : v > 0 ? "text-green-700 dark:text-green-400" : "text-zinc-500"}`}>
+                  {signed(v)}
+                </dd>
+              </div>
+            );
+          })}
+        <div className="flex items-center gap-2 border-t border-zinc-100 pt-1.5 font-semibold dark:border-zinc-800">
+          <WarehouseIcon size={12} className="shrink-0 text-zinc-400" />
+          <dt className="flex-1">In stock now</dt>
+          <dd className="tabular-nums">{pcs(t.units)}</dd>
+        </div>
+      </dl>
+
+      <div className="mt-auto flex flex-wrap gap-1.5 border-t border-zinc-100 px-4 py-3 dark:border-zinc-800">
+        {w.active && perm.add && main && (
+          <button onClick={() => onAction("receive")} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700">
+            <PackagePlus size={13} /> Add stock
+          </button>
+        )}
+        {w.active && perm.add && t.units > 0 && (
+          <button onClick={() => onAction("transfer")} className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-violet-700">
+            <Truck size={13} /> Transfer
+          </button>
+        )}
+        {w.active && perm.add && !main && (
+          <button
+            onClick={() => onAction("allocate")}
+            disabled={t.units <= 0}
+            className="inline-flex items-center gap-1 rounded-lg bg-brand-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+          >
+            <Split size={13} /> Allocate to staff
+          </button>
+        )}
+        {w.active && perm.edit && w.since && (
+          <button onClick={() => onAction("adjust")} className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900">
+            <SlidersHorizontal size={13} /> Adjust
+          </button>
+        )}
+        <span className="ml-auto self-center text-[11px] text-zinc-400">{w.since ? `since ${fmtDate(w.since)}` : "no entries yet"}</span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * The Stock, run by the Stock in-charge.
  *
- * Overview: what the Warehouse holds, product by product, and the latest
- * movements. Field persons: each salesperson's allocated, sold, in hand and
- * sales amount, a name opening their own page. Stock history: every delivery,
- * issue (to whom, what, how many), return, correction and sale, filterable.
+ * Overview: the pipeline from suppliers through the warehouses to field staff
+ * and buyers, a card per warehouse, what each holds product by product, and
+ * the latest movements. Field persons: each salesperson's allocated, sold, in
+ * hand and sales. Stock history: every receipt, transfer, allocation, return,
+ * correction and sale, filterable.
  *
  * Nothing stores a stock figure: every number is worked out from the entries
  * and from Field Sales, so each can be traced in the history.
@@ -92,16 +287,18 @@ function StockPortal() {
   const [peopleSort, setPeopleSort] = useState<PeopleSort>("amount");
   const [productSearch, setProductSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "ok" | "low" | "out">("all");
-  /** Per-kind totals over the whole history: deliveries, issues, returns, sales. */
+  /** The product table's warehouse: "" = all of them side by side. */
+  const [whView, setWhView] = useState("");
+  const [whStock, setWhStock] = useState<StoreStock | null>(null);
+  /** Per-kind totals over the whole history: deliveries, transfers, issues, returns, sales. */
   const [kinds, setKinds] = useState<StockHistory["totals"]>({});
   /** Per product: given to which field person, sold, in hand. */
   const [byProduct, setByProduct] = useState<ProductStockRow[]>([]);
-  /** The Warehouse line whose field allocation is shown beside it; "all" = every product. */
+  /** The line whose field allocation is shown beside it; "all" = every product. */
   const [picked, setPicked] = useState<string>("all");
-  const [entry, setEntry] = useState<{ target: EntryTarget; type: "receive" | "adjust" | "issue" | "opening" } | null>(null);
-  const [distributing, setDistributing] = useState(false);
+  const [dialog, setDialog] = useState<DialogState>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** Bumped after every save, so the history and recent list reload. */
+  /** Bumped after every save, so the history, recent list and tables reload. */
   const [version, setVersion] = useState(0);
 
   const load = useCallback(() => {
@@ -124,6 +321,19 @@ function StockPortal() {
   }, []);
   useEffect(load, [load]);
 
+  // One warehouse's own flows, when the table is narrowed to it.
+  useEffect(() => {
+    if (!whView) return undefined;
+    let live = true;
+    api
+      .storeStock(whView)
+      .then((s) => live && setWhStock(s))
+      .catch(() => live && setWhStock(null));
+    return () => {
+      live = false;
+    };
+  }, [whView, version]);
+
   const goTab = (t: Tab) => {
     setTab(t);
     // Kept in the address, so a refresh or a shared link opens the same tab.
@@ -131,6 +341,7 @@ function StockPortal() {
   };
 
   const saved = (message: string) => {
+    setDialog(null);
     setNotice(message);
     setVersion((v) => v + 1);
     load();
@@ -196,36 +407,29 @@ function StockPortal() {
     [shown]
   );
 
-  const storeLines = (store?.lines ?? []).filter((l) => l.inStore !== 0 || l.received || l.issued);
-  const lowLines = storeLines.filter((l) => l.inStore <= 0).length;
+  const warehouses = store?.warehouses ?? [];
+  const mains = warehouses.filter((w) => w.kind === "main");
+  const dists = warehouses.filter((w) => w.kind === "distribution");
+  const viewWh = warehouses.find((w) => w._id === whView) ?? null;
+  const table: StoreStock | null = whView ? (whStock?.warehouse === whView ? whStock : null) : store;
+  const tableLines = (table?.lines ?? []).filter((l) => l.inStore !== 0 || l.received || l.transferIn || l.issued);
   const statusCount = {
-    ok: storeLines.filter((l) => lineStatus(l) === "ok").length,
-    low: storeLines.filter((l) => lineStatus(l) === "low").length,
-    out: lowLines,
+    ok: tableLines.filter((l) => l.status === "ok").length,
+    low: tableLines.filter((l) => l.status === "low").length,
+    out: tableLines.filter((l) => l.status === "out").length,
   };
-  const shownLines = storeLines
-    .filter((l) => statusFilter === "all" || lineStatus(l) === statusFilter)
+  const shownLines = tableLines
+    .filter((l) => statusFilter === "all" || l.status === statusFilter)
     .filter((l) => {
       const t = productSearch.trim().toLowerCase();
       return !t || l.name.toLowerCase().includes(t) || (l.unit ?? "").toLowerCase().includes(t);
     });
-  const lineTotals = shownLines.reduce(
-    (t, l) => ({
-      received: t.received + l.received,
-      issued: t.issued + l.issued,
-      returned: t.returned + l.returned,
-      adjusted: t.adjusted + l.adjusted,
-      inStore: t.inStore + l.inStore,
-      value: t.value + l.value,
-    }),
-    { received: 0, issued: 0, returned: 0, adjusted: 0, inStore: 0, value: 0 }
-  );
+  const sumLines = (f: (l: StoreLine) => number) => shownLines.reduce((n, l) => n + f(l), 0);
 
   const lineKey = (l: { product: string; variant: string | null }) => `${l.product}:${l.variant ?? ""}`;
   const fieldOf = new Map(byProduct.map((p) => [lineKey(p), p]));
-  // The picked line, else the first one anyone in the field has been given.
-  const pickedKey = picked;
-  const isAll = pickedKey === "all";
+  const allLines = (store?.lines ?? []).filter((l) => l.inStore !== 0 || l.received || l.issued);
+  const isAll = picked === "all";
   // "All products": every line added up, and each field person's lines summed.
   const allField = useMemo<ProductStockRow>(() => {
     const people = new Map<string, ProductStockRow["holders"][number]>();
@@ -256,31 +460,25 @@ function StockPortal() {
     };
   }, [byProduct]);
   const pickedLine = isAll
-    ? {
-        name: "All products",
-        unit: "",
-        received: storeLines.reduce((n, l) => n + l.received, 0),
-        adjusted: storeLines.reduce((n, l) => n + l.adjusted, 0),
-        inStore: storeLines.reduce((n, l) => n + Math.max(l.inStore, 0), 0),
-      }
-    : storeLines.find((l) => lineKey(l) === pickedKey) ?? null;
-  const pickedField = isAll ? allField : fieldOf.get(pickedKey) ?? null;
-  const fieldTotals = shownLines.reduce(
-    (t, l) => {
-      const f = fieldOf.get(lineKey(l));
-      return { sold: t.sold + (f?.sold ?? 0), inHand: t.inHand + (f?.inHand ?? 0) };
-    },
-    { sold: 0, inHand: 0 }
-  );
+    ? { name: "All products", unit: "", received: store?.totals.received ?? 0, adjusted: store?.totals.adjusted ?? 0, inStore: store?.totals.units ?? 0 }
+    : allLines.find((l) => lineKey(l) === picked) ?? null;
+  const pickedField = isAll ? allField : fieldOf.get(picked) ?? null;
 
   // Headline figures.
-  const totalUnits = (store?.totals.units ?? 0) + field.units;
-  const totalValue = (store?.totals.value ?? 0) + field.value;
+  const whUnits = store?.totals.units ?? 0;
+  const whValue = store?.totals.value ?? 0;
   const k = (kind: keyof StockHistory["totals"]) => kinds[kind] ?? { entries: 0, qty: 0, amount: 0 };
+  const sumWh = (ws: Warehouse[], f: (t: Warehouse["totals"]) => number) => ws.reduce((n, w) => n + f(w.totals), 0);
+
+  const act = (w: Warehouse, a: "receive" | "transfer" | "allocate" | "adjust") => {
+    if (a === "transfer") setDialog({ kind: "transfer" });
+    else if (a === "allocate") setDialog({ kind: "distribute" });
+    else setDialog({ kind: "entry", target: { kind: "store", warehouse: w._id }, type: a });
+  };
 
   return (
     <div className="space-y-4">
-      {/* Tabs - first on the page */}
+      {/* Tabs - first on the page - and the actions */}
       <div
         role="tablist"
         className="scroll-thin flex items-center gap-1 overflow-x-auto overflow-y-hidden rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900"
@@ -307,440 +505,524 @@ function StockPortal() {
             </button>
           );
         })}
-        
-        <div className="flex flex-wrap gap-2 ml-auto">
-          {perm.add && <ActionBtn primary onClick={() => setEntry({ target: { kind: "store" }, type: "receive" })} icon={<Plus size={14} />} label="Add Stock" />}
-          {perm.add && <ActionBtn primary onClick={() => setDistributing(true)} icon={<Split size={14} />} label="Allocate Stock" />}
-          {perm.edit && <ActionBtn onClick={() => setEntry({ target: { kind: "store" }, type: "adjust" })} icon={<SlidersHorizontal size={14} />} label="Adjust Stock" />}
+
+        <div className="ml-auto flex shrink-0 gap-2">
+          {perm.add && (
+            <ActionBtn
+              primary
+              onClick={() => setDialog({ kind: "entry", target: { kind: "store", warehouse: mains.find((w) => w.active)?._id }, type: "receive" })}
+              icon={<PackagePlus size={14} />}
+              label="Add Stock"
+            />
+          )}
+          {perm.add && <ActionBtn primary onClick={() => setDialog({ kind: "transfer" })} icon={<Truck size={14} />} label="Transfer" />}
+          {perm.add && <ActionBtn primary onClick={() => setDialog({ kind: "distribute" })} icon={<Split size={14} />} label="Allocate" />}
+          {perm.edit && (
+            <ActionBtn onClick={() => setDialog({ kind: "entry", target: { kind: "store" }, type: "adjust" })} icon={<SlidersHorizontal size={14} />} label="Adjust" />
+          )}
+          <ActionBtn onClick={() => setDialog({ kind: "warehouses" })} icon={<WarehouseIcon size={14} />} label="Warehouses" />
         </div>
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
       {notice && (
-        <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">{notice}</p>
+        <p className="flex items-center justify-between gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">
+          {notice}
+          <button onClick={() => setNotice(null)} className="text-xs font-medium opacity-70 hover:opacity-100">
+            Dismiss
+          </button>
+        </p>
       )}
 
-      {/* Headline figures - Overview only */}
-      {tab === "overview" && (store && rows ? (
-        <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-5">
-          <Stat
-            minimal
-            icon={Warehouse}
-            color="var(--viz-1)"
-            label="Total current stock"
-            value={`${qty(totalUnits)} pcs`}
-            hint={`${inr(totalValue)} at catalog price`}
-            bar={{ pct: pctOf(store.totals.units, totalUnits), label: "still in the Warehouse" }}
-            about="Everything OneRoot holds right now: what is in the Warehouse plus what field staff are carrying."
-            rows={[
-              { label: "In the Warehouse", value: `${pcs(store.totals.units)} · ${Math.round(pctOf(store.totals.units, totalUnits) * 100)}%` },
-              { label: "With field staff", value: `${pcs(field.units)} · ${Math.round(pctOf(field.units, totalUnits) * 100)}%` },
-              { label: "Total", value: pcs(totalUnits), strong: true },
-              { label: "Warehouse value", value: inr(store.totals.value), divider: true },
-              { label: "Field staff stock value", value: inr(field.value) },
-              { label: "Total value", value: inr(totalValue), strong: true },
-              { label: "Products in the Warehouse", value: qty(store.totals.products), divider: true },
-              { label: "In stock", value: qty(statusCount.ok), tone: "good" },
-              { label: "Running low (≤ 20% left)", value: qty(statusCount.low), tone: statusCount.low ? "bad" : undefined },
-              { label: "Out of stock", value: qty(statusCount.out), tone: statusCount.out ? "bad" : undefined },
-              ...(statusCount.out
-                ? [{
-                    label: "Out now",
-                    value: storeLines.filter((l) => lineStatus(l) === "out").slice(0, 3).map((l) => l.name).join(", ") +
-                      (statusCount.out > 3 ? ` +${statusCount.out - 3}` : ""),
-                    tone: "bad" as const,
-                  }]
-                : []),
-            ]}
-          />
-          <Stat
-            minimal
-            icon={PackageCheck}
-            color="var(--accent-indigo)"
-            label="Total received stock"
-            value={`${qty(store.totals.received)} pcs`}
-            hint={store.since ? `since ${fmtDate(store.since)}` : "nothing received yet"}
-            bar={{ pct: pctOf(store.totals.issued - k("return").qty, store.totals.received), label: "sent out to field staff" }}
-            about="Every piece delivered into the Warehouse with Add Stock, and where it has gone since."
-            align="right"
-            rows={[
-              { label: "Received (Add Stock)", value: pcs(store.totals.received), strong: true },
-              { label: "Deliveries recorded", value: qty(k("receive").entries) },
-              {
-                label: "Avg. per delivery",
-                value: k("receive").entries ? pcs(store.totals.received / k("receive").entries) : "—",
-              },
-              { label: "First received", value: store.since ? fmtDate(store.since) : "—" },
-              { label: "Allocated to staff", value: `−${qty(store.totals.issued)}`, divider: true },
-              { label: "Returned by staff", value: `+${qty(Math.abs(k("return").qty))}`, tone: "good" },
-              { label: "Warehouse corrections", value: signed(k("store_adjust").qty), tone: k("store_adjust").qty < 0 ? "bad" : undefined },
-              { label: "Left in the Warehouse", value: pcs(store.totals.units), strong: true },
-              {
-                label: "Net sent out to staff",
-                value: `${pcs(store.totals.issued - Math.abs(k("return").qty))} · ${Math.round(pctOf(store.totals.issued - Math.abs(k("return").qty), store.totals.received) * 100)}%`,
-                divider: true,
-              },
-            ]}
-          />
-          <Stat
-            minimal
-            icon={Boxes}
-            color="var(--viz-2)"
-            label="Stock allocated to staff"
-            value={`${qty(field.allocated)} pcs`}
-            hint={`across ${field.started} field person${field.started === 1 ? "" : "s"}`}
-            bar={{ pct: pctOf(field.sold, field.allocated), label: "of allocated stock sold" }}
-            about="Everything handed to field staff - allocated from the Warehouse or counted as their opening stock - less what came back."
-            rows={[
-              { label: "Allocated to staff", value: `+${qty(Math.abs(k("issue").qty))} · ${qty(k("issue").entries)} entries` },
-              { label: "Opening counts", value: `+${qty(Math.abs(k("opening").qty))}` },
-              { label: "Returned to Warehouse", value: `−${qty(Math.abs(k("return").qty))}` },
-              { label: "Staff adjustments", value: signed(k("adjust").qty), tone: k("adjust").qty < 0 ? "bad" : undefined },
-              { label: "Allocated", value: pcs(field.allocated), strong: true },
-              { label: "Field persons counting", value: `${field.started} of ${rows.length}`, divider: true },
-              { label: "Avg. per field person", value: field.started ? pcs(field.allocated / field.started) : "—" },
-              { label: "Sold so far", value: `${pcs(field.sold)} · ${Math.round(pctOf(field.sold, field.allocated) * 100)}%`, tone: "good", divider: true },
-              { label: "Still with staff", value: `${pcs(field.units)} · ${Math.round(pctOf(field.units, field.allocated) * 100)}%` },
-            ]}
-          />
-          <Stat
-            minimal
-            icon={Users}
-            color="var(--viz-3)"
-            label="Stock with staff now"
-            value={`${qty(field.units)} pcs`}
-            hint={`${inr(field.value)} at catalog price`}
-            bar={{ pct: pctOf(field.units, field.allocated), label: "of allocated still unsold" }}
-            about="What field staff are carrying right now: allocated to them and not yet sold."
-            align="right"
-            rows={[
-              { label: "Allocated", value: pcs(field.allocated) },
-              { label: "Sold", value: `−${qty(field.sold)}` },
-              { label: "In hand now", value: pcs(field.units), strong: true },
-              { label: "Value at catalog price", value: inr(field.value) },
-              { label: "People holding stock", value: `${field.holding} of ${rows.length}`, divider: true },
-              { label: "Avg. per person holding", value: field.holding ? pcs(field.units / field.holding) : "—" },
-              {
-                label: "Most in hand",
-                value: (() => {
-                  const r = [...rows].sort((a, b) => b.units - a.units)[0];
-                  return r && r.units > 0 ? `${r.name.split(" ")[0]} · ${pcs(r.units)}` : "—";
-                })(),
-              },
-              { label: "Holding but no sales yet", value: qty(field.idle), tone: field.idle ? "bad" : undefined, divider: true },
-              { label: "With shortages (sold more than given)", value: qty(field.short), tone: field.short ? "bad" : "good" },
-              { label: "Not started counting", value: qty(field.notStarted), tone: "muted" },
-            ]}
-          />
-          <Stat
-            minimal
-            icon={IndianRupee}
-            color="var(--viz-6)"
-            label="Field sales"
-            value={inr(field.soldAmount)}
-            hint={`${pcs(field.sold)} sold`}
-            bar={{ pct: pctOf(field.sold, field.allocated), label: "sell-through of allocated stock" }}
-            about="What field staff have sold out of the stock allocated to them, from Field Sales."
-            className="col-span-2 lg:col-span-1"
-            align="right"
-            rows={[
-              { label: "Sales amount", value: inr(field.soldAmount), strong: true },
-              { label: "Pieces sold", value: pcs(field.sold) },
-              { label: "Sale lines (all time)", value: qty(k("sale").entries) },
-              { label: "Avg. price per pc", value: field.sold ? inr(field.soldAmount / field.sold) : "—" },
-              { label: "Sell-through", value: `${Math.round(pctOf(field.sold, field.allocated) * 100)}% of allocated` },
-              { label: "People who sold", value: `${field.sellers} of ${field.started}`, divider: true },
-              { label: "Avg. per seller", value: field.sellers ? inr(field.soldAmount / field.sellers) : "—" },
-              ...field.top.slice(0, 3).map((r, i) => ({
-                label: `${i + 1}. ${r.name}`,
-                value: `${inr(r.soldAmount)} · ${pcs(r.sold)}`,
-                tone: "good" as const,
-                divider: i === 0,
-              })),
-            ]}
-          />
-        </div>
-      ) : !error ? (
-        <LoadingBlock />
-      ) : null)}
+      {tab === "overview" && !store && !error && <LoadingBlock />}
 
-      {/* ---- Overview: Warehouse + recent movements ---- */}
-      {tab === "overview" && store && (
-        // A 2 x 2 grid of full-height cards; the page scrolls, and each card
-        // scrolls its own list inside.
-        // Below lg they stack, one card per screen.
-        <div className="grid gap-4 lg:grid-cols-2 [&>*]:h-[calc(100dvh-7rem)] [&>*]:min-h-[26rem]">
-          {/* The Warehouse list's search and status filter, on the second line
-              of the bar under the top bar (a portal: not a child of this grid). */}
-          <ScreenFilters
-            onClear={
-              productSearch || statusFilter !== "all"
-                ? () => {
-                    setProductSearch("");
-                    setStatusFilter("all");
-                  }
-                : undefined
-            }
-          >
-            <div className="filter-field wide">
-              <span className="filter-label">Search</span>
-              <div className="relative">
-                <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
-                <input
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                  maxLength={60}
-                  placeholder="Search product"
-                  aria-label="Search product"
-                  className="filter-control pl-8"
-                />
-              </div>
-            </div>
-            {storeLines.length > 0 && (
-              <div className="filter-field w-fit chips">
-                <span className="filter-label">Status</span>
-                <div className="chip-row flex min-h-9 items-center gap-1.5">
-                  {(
-                    [
-                      ["all", `All (${storeLines.length})`, "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"],
-                      ["ok", `${STATUS_CHIP.ok.label} (${statusCount.ok})`, STATUS_CHIP.ok.cls],
-                      ["low", `${STATUS_CHIP.low.label} (${statusCount.low})`, STATUS_CHIP.low.cls],
-                      ["out", `${STATUS_CHIP.out.label} (${statusCount.out})`, STATUS_CHIP.out.cls],
-                    ] as const
-                  ).map(([v, label, cls]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setStatusFilter(v)}
-                      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition ${cls} ${
-                        statusFilter === v ? "ring-2 ring-brand-400" : "opacity-80 hover:opacity-100"
-                      }`}
-                    >
-                      {v === "out" && <AlertTriangle size={11} className="-mt-0.5 mr-1 inline" />}
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </ScreenFilters>
-
-          <div className="card flex min-h-0 flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <Warehouse size={16} className="text-brand-600" /> Warehouse
-                <span className="font-normal text-zinc-500">· {storeLines.length}</span>
-              </h3>
-            </div>
-            {storeLines.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
-                <PackageOpen size={26} className="text-zinc-400" />
-                Nothing in the Warehouse yet. Use <b>Add Stock</b> to record what you hold.
-              </div>
-            ) : (
-              <div className="scroll-thin min-h-0 flex-1 overflow-auto">
-                {/* Click a row to see which field persons have it, beside. */}
-                <table className="data-table compact">
-                  <thead className="sticky top-0 z-10 [&>tr>th]:bg-zinc-50 dark:[&>tr>th]:bg-zinc-900">
-                    <tr>
-                      <th>Product</th>
-                      <th className="num">Added</th>
-                      <th className="num">Allocated</th>
-                      <th className="num">Sold</th>
-                      <th className="num">With staff</th>
-                      <th className="num">In stock</th>
-                      <th className="num">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownLines.map((l) => {
-                      const inflow = l.received + l.adjusted;
-                      const used = inflow > 0 ? Math.max(0, Math.min(1, (l.issued - l.returned) / inflow)) : 0;
-                      const st = lineStatus(l);
-                      const f = fieldOf.get(lineKey(l));
-                      const on = lineKey(l) === pickedKey;
-                      return (
-                        <tr
-                          key={lineKey(l)}
-                          // Clicking the picked row again goes back to all products.
-                          onClick={() => setPicked(on ? "all" : lineKey(l))}
-                          className={`cursor-pointer ${on ? "bg-brand-50/70 dark:bg-brand-950/40" : ""}`}
-                          title={`${l.name}${l.unit ? ` (${l.unit})` : ""}\nPrice ${l.price ? inr(l.price) : "—"} · returned ${qty(l.returned)} · adjusted ${signed(l.adjusted)} · ${Math.round(used * 100)}% distributed${f ? `\nWith ${f.holders.length} field person${f.holders.length === 1 ? "" : "s"} · sold ${inr(f.soldAmount)}` : ""}`}
-                        >
-                          <td>
-                            <div className="font-medium leading-tight">{l.name}</div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              {l.unit && <span className="text-xs text-zinc-500">{l.unit}</span>}
-                              <span className={`rounded px-1.5 py-px text-[10px] font-medium ${STATUS_CHIP[st].cls}`}>{STATUS_CHIP[st].label}</span>
-                              {/* How much of what came in has gone out to staff. */}
-                              <span className="h-1 w-10 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                                <span className="block h-full rounded-full bg-brand-500" style={{ width: `${used * 100}%` }} />
-                              </span>
-                            </div>
-                          </td>
-                          <td className="num">{l.received ? qty(l.received) : "—"}</td>
-                          <td className="num">{l.issued - l.returned ? qty(l.issued - l.returned) : "—"}</td>
-                          <td className="num text-green-700 dark:text-green-400">{f?.sold ? qty(f.sold) : "—"}</td>
-                          <td className="num">
-                            {f?.inHand ? qty(f.inHand) : "—"}
-                            {f && f.holders.length > 0 && (
-                              <div className="text-[10px] text-zinc-500">
-                                {f.holders.length} person{f.holders.length === 1 ? "" : "s"}
-                              </div>
-                            )}
-                          </td>
-                          <td className={`num font-semibold ${st === "out" ? "text-red-600" : st === "low" ? "text-amber-600" : ""}`}>
-                            {qty(l.inStore)}
-                          </td>
-                          <td className="num">{inr(l.value)}</td>
-                        </tr>
-                      );
-                    })}
-                    {shownLines.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="py-6 text-center text-zinc-500">
-                          No products match.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                  {shownLines.length > 1 && (
-                    <tfoot className="sticky bottom-0 [&>tr>td]:bg-zinc-50 dark:[&>tr>td]:bg-zinc-900">
-                      <tr className="font-semibold">
-                        <td>Total · {shownLines.length}</td>
-                        <td className="num">{qty(lineTotals.received)}</td>
-                        <td className="num">{qty(lineTotals.issued - lineTotals.returned)}</td>
-                        <td className="num">{qty(fieldTotals.sold)}</td>
-                        <td className="num">{qty(fieldTotals.inHand)}</td>
-                        <td className="num">{qty(lineTotals.inStore)}</td>
-                        <td className="num">{inr(lineTotals.value)}</td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-            )}
+      {tab === "overview" && store && rows && (
+        <>
+          {/* Headline figures */}
+          <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-5">
+            <Stat
+              minimal
+              icon={WarehouseIcon}
+              color="var(--viz-1)"
+              label="Total warehouse stock"
+              value={`${qty(whUnits)} pcs`}
+              hint={`${inr(whValue)} at catalog price · ${warehouses.length} warehouses`}
+              bar={{ pct: pctOf(sumWh(mains, (t) => t.units), whUnits), label: "in the main warehouse" }}
+              about="Everything held across the warehouses right now - not counting what field staff carry."
+              rows={[
+                ...warehouses.map((w, i) => ({
+                  label: `${w.name} (${w.kind === "main" ? "main" : "distribution"})`,
+                  value: `${pcs(w.totals.units)} · ${Math.round(pctOf(w.totals.units, whUnits) * 100)}%`,
+                  divider: i === 0 ? false : undefined,
+                })),
+                { label: "Total in warehouses", value: pcs(whUnits), strong: true },
+                ...warehouses.map((w, i) => ({ label: `${w.name} value`, value: inr(w.totals.value), divider: i === 0 })),
+                { label: "Total value", value: inr(whValue), strong: true },
+                { label: "Products in stock", value: qty(store.totals.products), divider: true },
+                { label: "Running low (≤ 20% left)", value: qty(store.totals.low), tone: store.totals.low ? "bad" : undefined },
+                { label: "Out of stock", value: qty(store.totals.out), tone: store.totals.out ? "bad" : undefined },
+                { label: "With field staff (not in warehouses)", value: pcs(field.units), tone: "muted", divider: true },
+              ]}
+            />
+            <Stat
+              minimal
+              icon={PackageCheck}
+              color="var(--accent-indigo)"
+              label="Received from suppliers"
+              value={`${qty(store.totals.received)} pcs`}
+              hint={store.since ? `since ${fmtDate(store.since)}` : "nothing received yet"}
+              bar={{ pct: pctOf(store.totals.transferIn, store.totals.received), label: "sent on to distribution" }}
+              about="Every piece delivered by suppliers into a main warehouse, and where it has gone since."
+              align="right"
+              rows={[
+                ...mains.map((w) => ({ label: `Into ${w.name}`, value: pcs(w.totals.received) })),
+                ...dists.filter((w) => w.totals.received).map((w) => ({ label: `Into ${w.name} (before warehouses)`, value: pcs(w.totals.received), tone: "muted" as const })),
+                { label: "Received in total", value: pcs(store.totals.received), strong: true },
+                { label: "Deliveries recorded", value: qty(k("receive").entries) },
+                { label: "Transfers between warehouses", value: `${qty(k("transfer").entries)} · ${pcs(store.totals.transferIn)}`, divider: true },
+                { label: "Allocated to staff", value: `−${qty(store.totals.issued)}` },
+                { label: "Returned by staff", value: `+${qty(store.totals.returned)}`, tone: "good" },
+                { label: "Warehouse corrections", value: signed(store.totals.adjusted), tone: store.totals.adjusted < 0 ? "bad" : undefined },
+                { label: "Left in warehouses", value: pcs(whUnits), strong: true },
+              ]}
+            />
+            <Stat
+              minimal
+              icon={Boxes}
+              color="var(--viz-2)"
+              label="Allocated to staff"
+              value={`${qty(field.allocated)} pcs`}
+              hint={`across ${field.started} field person${field.started === 1 ? "" : "s"}`}
+              bar={{ pct: pctOf(field.sold, field.allocated), label: "of allocated stock sold" }}
+              about="Everything handed to field staff - allocated from a distribution warehouse or their opening count - less what came back."
+              rows={[
+                ...dists.map((w) => ({ label: `From ${w.name}`, value: `+${qty(w.totals.issued)}` })),
+                { label: "Opening counts", value: `+${qty(Math.abs(k("opening").qty))}` },
+                { label: "Returned to warehouses", value: `−${qty(Math.abs(k("return").qty))}` },
+                { label: "Staff adjustments", value: signed(k("adjust").qty), tone: k("adjust").qty < 0 ? "bad" : undefined },
+                { label: "Allocated", value: pcs(field.allocated), strong: true },
+                { label: "Field persons counting", value: `${field.started} of ${rows.length}`, divider: true },
+                { label: "Avg. per field person", value: field.started ? pcs(field.allocated / field.started) : "—" },
+                { label: "Sold so far", value: `${pcs(field.sold)} · ${Math.round(pctOf(field.sold, field.allocated) * 100)}%`, tone: "good", divider: true },
+                { label: "Still with staff", value: `${pcs(field.units)} · ${Math.round(pctOf(field.units, field.allocated) * 100)}%` },
+              ]}
+            />
+            <Stat
+              minimal
+              icon={Users}
+              color="var(--viz-3)"
+              label="Stock with staff now"
+              value={`${qty(field.units)} pcs`}
+              hint={`${inr(field.value)} at catalog price`}
+              bar={{ pct: pctOf(field.units, field.allocated), label: "of allocated still unsold" }}
+              about="What field staff are carrying right now: allocated to them and not yet sold."
+              align="right"
+              rows={[
+                { label: "Allocated", value: pcs(field.allocated) },
+                { label: "Sold", value: `−${qty(field.sold)}` },
+                { label: "In hand now", value: pcs(field.units), strong: true },
+                { label: "Value at catalog price", value: inr(field.value) },
+                { label: "People holding stock", value: `${field.holding} of ${rows.length}`, divider: true },
+                { label: "Avg. per person holding", value: field.holding ? pcs(field.units / field.holding) : "—" },
+                { label: "Holding but no sales yet", value: qty(field.idle), tone: field.idle ? "bad" : undefined, divider: true },
+                { label: "With shortages (sold more than given)", value: qty(field.short), tone: field.short ? "bad" : "good" },
+                { label: "Not started counting", value: qty(field.notStarted), tone: "muted" },
+              ]}
+            />
+            <Stat
+              minimal
+              icon={IndianRupee}
+              color="var(--viz-6)"
+              label="Field sales"
+              value={inr(field.soldAmount)}
+              hint={`${pcs(field.sold)} sold`}
+              bar={{ pct: pctOf(field.sold, field.allocated), label: "sell-through of allocated stock" }}
+              about="What field staff have sold out of the stock allocated to them, from Field Sales."
+              className="col-span-2 lg:col-span-1"
+              align="right"
+              rows={[
+                { label: "Sales amount", value: inr(field.soldAmount), strong: true },
+                { label: "Pieces sold", value: pcs(field.sold) },
+                { label: "Sale lines (all time)", value: qty(k("sale").entries) },
+                { label: "Avg. price per pc", value: field.sold ? inr(field.soldAmount / field.sold) : "—" },
+                { label: "People who sold", value: `${field.sellers} of ${field.started}`, divider: true },
+                ...field.top.slice(0, 3).map((r, i) => ({
+                  label: `${i + 1}. ${r.name}`,
+                  value: `${inr(r.soldAmount)} · ${pcs(r.sold)}`,
+                  tone: "good" as const,
+                  divider: i === 0,
+                })),
+              ]}
+            />
           </div>
-          {/* The picked product: given to whom, how much sold, how much in hand. */}
-          <div className="card flex min-h-0 flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-              <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-                <Users size={16} className="shrink-0 text-brand-600" />
-                <span className="truncate">
-                  Assigned to staff
-                  {pickedLine && (
-                    <span className="font-normal text-zinc-500">
-                      {" "}· {pickedLine.name}
-                      {pickedLine.unit ? ` (${pickedLine.unit})` : ""}
-                    </span>
-                  )}
-                </span>
-              </h3>
-              {storeLines.length > 0 && (
-                <Select
-                  value={pickedKey}
-                  onChange={(e) => setPicked(e.target.value)}
-                  aria-label="Product"
-                  className="!w-full sm:!w-52"
-                >
-                  <option value="all">All products</option>
-                  {storeLines.map((l) => (
-                    <option key={lineKey(l)} value={lineKey(l)}>
-                      {l.name}
-                      {l.unit ? ` (${l.unit})` : ""}
+
+          {/* The pipeline: supplier → main → distribution → staff → buyers */}
+          <div className="card px-3 py-3">
+            <div className="mb-2 flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <Truck size={13} /> How stock flows
+            </div>
+            <div className="scroll-thin flex items-stretch gap-1 overflow-x-auto pb-1">
+              <Stage icon={Factory} tone="bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300" title="Suppliers" sub="delivered in" value={pcs(store.totals.received)} />
+              <Arrow label={qty(sumWh(mains, (t) => t.received))} />
+              {mains.map((w) => (
+                <Stage
+                  key={w._id}
+                  icon={Building2}
+                  tone="bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+                  title={w.name}
+                  sub="main · in stock"
+                  value={pcs(w.totals.units)}
+                />
+              ))}
+              <Arrow label={qty(sumWh(dists, (t) => t.transferIn))} />
+              {dists.map((w) => (
+                <Stage
+                  key={w._id}
+                  icon={WarehouseIcon}
+                  tone="bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300"
+                  title={w.name}
+                  sub="distribution · in stock"
+                  value={pcs(w.totals.units)}
+                />
+              ))}
+              <Arrow label={qty(sumWh(dists, (t) => t.issued - t.returned))} />
+              <Stage
+                icon={Users}
+                tone="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                title="Field staff"
+                sub="in hand"
+                value={pcs(field.units)}
+                foot={`${field.holding} people`}
+              />
+              <Arrow label={qty(field.sold)} />
+              <Stage
+                icon={ShoppingCart}
+                tone="bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300"
+                title="Farmers & FPOs"
+                sub="sold"
+                value={pcs(field.sold)}
+                foot={inr(field.soldAmount)}
+              />
+            </div>
+          </div>
+
+          {/* A card per warehouse */}
+          <div className={`grid gap-3 ${warehouses.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
+            {warehouses.map((w) => (
+              <WarehouseCard key={w._id} w={w} share={pctOf(w.totals.units, whUnits)} onAction={(a) => act(w, a)} perm={perm} />
+            ))}
+          </div>
+
+          {/* Warehouse lines + who has them, latest movements + top sellers */}
+          <div className="grid gap-4 lg:grid-cols-2 [&>*]:h-[calc(100dvh-7rem)] [&>*]:min-h-[26rem]">
+            {/* The table's warehouse, search and status, on the bar under the top bar. */}
+            <ScreenFilters
+              onClear={
+                productSearch || statusFilter !== "all" || whView
+                  ? () => {
+                      setProductSearch("");
+                      setStatusFilter("all");
+                      setWhView("");
+                    }
+                  : undefined
+              }
+            >
+              <div className="filter-field">
+                <span className="filter-label">Warehouse</span>
+                <Select value={whView} onChange={(e) => setWhView(e.target.value)} aria-label="Warehouse" className="w-full">
+                  <option value="">All warehouses</option>
+                  {warehouses.map((w) => (
+                    <option key={w._id} value={w._id}>
+                      {w.name}
                     </option>
                   ))}
                 </Select>
-              )}
-            </div>
-            {pickedLine && (
-              <div className="grid shrink-0 grid-cols-2 gap-px border-b border-zinc-100 bg-zinc-100 text-xs sm:grid-cols-5 dark:border-zinc-800 dark:bg-zinc-800">
-                {[
-                  ["Total added", pcs(pickedLine.received + pickedLine.adjusted)],
-                  ["Given to staff", pcs(pickedField?.allocated ?? 0)],
-                  ["Sold", `${pcs(pickedField?.sold ?? 0)} · ${Math.round(pctOf(pickedField?.sold ?? 0, pickedField?.allocated ?? 0) * 100)}%`],
-                  ["In hand (staff)", pcs(pickedField?.inHand ?? 0)],
-                  ["In the Warehouse", pcs(pickedLine.inStore)],
-                ].map(([label, value], i) => (
-                  <div key={label} className={`bg-white px-3 py-2 dark:bg-zinc-950 ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
-                    <div className="text-zinc-500">{label}</div>
-                    <div className="font-semibold tabular-nums">{value}</div>
+              </div>
+              <div className="filter-field wide">
+                <span className="filter-label">Search</span>
+                <div className="relative">
+                  <Search size={14} className="absolute left-2.5 top-2.5 text-zinc-400" />
+                  <input
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    maxLength={60}
+                    placeholder="Search product"
+                    aria-label="Search product"
+                    className="filter-control pl-8"
+                  />
+                </div>
+              </div>
+              {tableLines.length > 0 && (
+                <div className="filter-field w-fit chips">
+                  <span className="filter-label">Status</span>
+                  <div className="chip-row flex min-h-9 items-center gap-1.5">
+                    {(
+                      [
+                        ["all", `All (${tableLines.length})`, "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"],
+                        ["ok", `${STATUS_CHIP.ok.label} (${statusCount.ok})`, STATUS_CHIP.ok.cls],
+                        ["low", `${STATUS_CHIP.low.label} (${statusCount.low})`, STATUS_CHIP.low.cls],
+                        ["out", `${STATUS_CHIP.out.label} (${statusCount.out})`, STATUS_CHIP.out.cls],
+                      ] as const
+                    ).map(([v, label, cls]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setStatusFilter(v)}
+                        className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition ${cls} ${
+                          statusFilter === v ? "ring-2 ring-brand-400" : "opacity-80 hover:opacity-100"
+                        }`}
+                      >
+                        {v === "out" && <AlertTriangle size={11} className="-mt-0.5 mr-1 inline" />}
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                ))}
+                </div>
+              )}
+            </ScreenFilters>
+
+            <div className="card flex min-h-0 flex-col overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  <WarehouseIcon size={16} className="text-brand-600" /> {viewWh ? viewWh.name : "All warehouses"}
+                  <span className="font-normal text-zinc-500">· {tableLines.length} products</span>
+                </h3>
+                {viewWh && <span className="text-[11px] text-zinc-500">{KIND_LABEL[viewWh.kind]}</span>}
               </div>
-            )}
-            {!pickedField || pickedField.holders.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
-                <Users size={26} className="text-zinc-400" />
-                {pickedLine ? "Not allocated to any field staff yet." : "Pick a product to see who has it."}
-              </div>
-            ) : (
-              <div className="scroll-thin min-h-0 flex-1 overflow-auto">
-                <table className="data-table compact">
-                  <thead className="sticky top-0 z-10 [&>tr>th]:bg-zinc-50 dark:[&>tr>th]:bg-zinc-900">
-                    <tr>
-                      <th>Field person</th>
-                      <th className="num">Given</th>
-                      <th className="num">Sold</th>
-                      <th className="num">Sales</th>
-                      <th className="num">In hand</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pickedField.holders.map((h) => {
-                      const through = pctOf(h.sold, h.allocated);
-                      return (
-                        <tr key={h._id} {...rowLink(`/stock/${h._id}`)}>
-                          <td>
-                            <Link href={`/stock/${h._id}`} className="flex items-center gap-2 hover:underline">
-                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-400">
-                                {initials(h.name)}
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium leading-tight">{h.name}</span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-zinc-500">
-                                  <span className="h-1 w-10 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                                    <span className="block h-full rounded-full bg-green-500" style={{ width: `${Math.min(through, 1) * 100}%` }} />
-                                  </span>
-                                  {Math.round(through * 100)}% sold
-                                </span>
-                              </span>
-                            </Link>
-                          </td>
-                          <td className="num">{qty(h.allocated)}</td>
-                          <td className="num text-green-700 dark:text-green-400">{h.sold ? qty(h.sold) : "—"}</td>
-                          <td className="num">{h.soldAmount ? inr(h.soldAmount) : "—"}</td>
-                          <td className={`num font-semibold ${h.inHand < 0 ? "text-red-600" : ""}`} title={h.inHand < 0 ? "Sold more than given" : undefined}>
-                            {qty(h.inHand)}
+              {!table ? (
+                <LoadingBlock fill={false} />
+              ) : tableLines.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
+                  <PackageOpen size={26} className="text-zinc-400" />
+                  {viewWh ? `Nothing has moved through ${viewWh.name} yet.` : "Nothing in the warehouses yet. Use Add Stock to record a delivery."}
+                </div>
+              ) : (
+                <div className="scroll-thin min-h-0 flex-1 overflow-auto">
+                  <table className="data-table compact">
+                    <thead className="sticky top-0 z-10 [&>tr>th]:bg-zinc-50 dark:[&>tr>th]:bg-zinc-900">
+                      {viewWh ? (
+                        <tr>
+                          <th>Product</th>
+                          <th className="num">{viewWh.kind === "main" ? "Received" : "Came in"}</th>
+                          <th className="num">Sent out</th>
+                          {viewWh.kind === "distribution" && <th className="num">To staff</th>}
+                          {viewWh.kind === "distribution" && <th className="num">Returned</th>}
+                          <th className="num">In stock</th>
+                          <th className="num">Value</th>
+                        </tr>
+                      ) : (
+                        <tr>
+                          <th>Product</th>
+                          {warehouses.map((w) => (
+                            <th key={w._id} className="num" title={KIND_LABEL[w.kind]}>
+                              {w.name}
+                            </th>
+                          ))}
+                          <th className="num">Total</th>
+                          <th className="num">With staff</th>
+                          <th className="num">Value</th>
+                        </tr>
+                      )}
+                    </thead>
+                    <tbody>
+                      {shownLines.map((l) => {
+                        const f = fieldOf.get(lineKey(l));
+                        const on = lineKey(l) === picked;
+                        const st = l.status;
+                        return (
+                          <tr
+                            key={lineKey(l)}
+                            onClick={() => setPicked(on ? "all" : lineKey(l))}
+                            className={`cursor-pointer ${on ? "bg-brand-50/70 dark:bg-brand-950/40" : ""}`}
+                            title={`${l.name}${l.unit ? ` (${l.unit})` : ""} · price ${l.price ? inr(l.price) : "—"}\nFrom suppliers ${qty(l.received)} · transferred in ${qty(l.transferIn)} / out ${qty(l.transferOut)} · to staff ${qty(l.issued)} · returned ${qty(l.returned)} · corrections ${signed(l.adjusted)}`}
+                          >
+                            <td>
+                              <div className="font-medium leading-tight">{l.name}</div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                {l.unit && <span className="text-xs text-zinc-500">{l.unit}</span>}
+                                <span className={`rounded px-1.5 py-px text-[10px] font-medium ${STATUS_CHIP[st].cls}`}>{STATUS_CHIP[st].label}</span>
+                              </div>
+                            </td>
+                            {viewWh ? (
+                              <>
+                                <td className="num">{qty(l.received + l.transferIn) || "—"}</td>
+                                <td className="num">{l.transferOut ? qty(l.transferOut) : "—"}</td>
+                                {viewWh.kind === "distribution" && <td className="num">{l.issued ? qty(l.issued) : "—"}</td>}
+                                {viewWh.kind === "distribution" && <td className="num">{l.returned ? qty(l.returned) : "—"}</td>}
+                              </>
+                            ) : (
+                              warehouses.map((w) => (
+                                <td key={w._id} className={`num ${(l.at[w._id] ?? 0) > 0 ? "" : "text-zinc-400"}`}>
+                                  {w._id in l.at ? qty(l.at[w._id]) : "—"}
+                                </td>
+                              ))
+                            )}
+                            <td className={`num font-semibold ${st === "out" ? "text-red-600" : st === "low" ? "text-amber-600" : ""}`}>{qty(l.inStore)}</td>
+                            {!viewWh && (
+                              <td className="num">
+                                {f?.inHand ? qty(f.inHand) : "—"}
+                                {f && f.holders.length > 0 && (
+                                  <div className="text-[10px] text-zinc-500">
+                                    {f.holders.length} person{f.holders.length === 1 ? "" : "s"}
+                                  </div>
+                                )}
+                              </td>
+                            )}
+                            <td className="num">{inr(l.value)}</td>
+                          </tr>
+                        );
+                      })}
+                      {shownLines.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="py-6 text-center text-zinc-500">
+                            No products match.
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                  {pickedField.holders.length > 1 && (
-                    <tfoot className="sticky bottom-0 [&>tr>td]:bg-zinc-50 dark:[&>tr>td]:bg-zinc-900">
-                      <tr className="font-semibold">
-                        <td>Total · {pickedField.holders.length}</td>
-                        <td className="num">{qty(pickedField.allocated)}</td>
-                        <td className="num">{qty(pickedField.sold)}</td>
-                        <td className="num">{inr(pickedField.soldAmount)}</td>
-                        <td className="num">{qty(pickedField.inHand)}</td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
+                      )}
+                    </tbody>
+                    {shownLines.length > 1 && (
+                      <tfoot className="sticky bottom-0 [&>tr>td]:bg-zinc-50 dark:[&>tr>td]:bg-zinc-900">
+                        <tr className="font-semibold">
+                          <td>Total · {shownLines.length}</td>
+                          {viewWh ? (
+                            <>
+                              <td className="num">{qty(sumLines((l) => l.received + l.transferIn))}</td>
+                              <td className="num">{qty(sumLines((l) => l.transferOut))}</td>
+                              {viewWh.kind === "distribution" && <td className="num">{qty(sumLines((l) => l.issued))}</td>}
+                              {viewWh.kind === "distribution" && <td className="num">{qty(sumLines((l) => l.returned))}</td>}
+                            </>
+                          ) : (
+                            warehouses.map((w) => (
+                              <td key={w._id} className="num">
+                                {qty(sumLines((l) => l.at[w._id] ?? 0))}
+                              </td>
+                            ))
+                          )}
+                          <td className="num">{qty(sumLines((l) => l.inStore))}</td>
+                          {!viewWh && <td className="num">{qty(shownLines.reduce((n, l) => n + (fieldOf.get(lineKey(l))?.inHand ?? 0), 0))}</td>}
+                          <td className="num">{inr(sumLines((l) => l.value))}</td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* The picked product: given to whom, how much sold, how much in hand. */}
+            <div className="card flex min-h-0 flex-col overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
+                <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                  <Users size={16} className="shrink-0 text-brand-600" />
+                  <span className="truncate">
+                    Assigned to staff
+                    {pickedLine && (
+                      <span className="font-normal text-zinc-500">
+                        {" "}· {pickedLine.name}
+                        {pickedLine.unit ? ` (${pickedLine.unit})` : ""}
+                      </span>
+                    )}
+                  </span>
+                </h3>
+                {allLines.length > 0 && (
+                  <Select value={picked} onChange={(e) => setPicked(e.target.value)} aria-label="Product" className="!w-full sm:!w-52">
+                    <option value="all">All products</option>
+                    {allLines.map((l) => (
+                      <option key={lineKey(l)} value={lineKey(l)}>
+                        {l.name}
+                        {l.unit ? ` (${l.unit})` : ""}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
-            )}
-          </div>
-          <RecentActivity key={version} onViewAll={() => goTab("history")} />
-          {/* Who is selling the most of what they were given. */}
+              {pickedLine && (
+                <div className="grid shrink-0 grid-cols-2 gap-px border-b border-zinc-100 bg-zinc-100 text-xs sm:grid-cols-4 dark:border-zinc-800 dark:bg-zinc-800">
+                  {[
+                    ["Given to staff", pcs(pickedField?.allocated ?? 0)],
+                    ["Sold", `${pcs(pickedField?.sold ?? 0)} · ${Math.round(pctOf(pickedField?.sold ?? 0, pickedField?.allocated ?? 0) * 100)}%`],
+                    ["In hand (staff)", pcs(pickedField?.inHand ?? 0)],
+                    ["In warehouses", pcs(Math.max(pickedLine.inStore, 0))],
+                  ].map(([label, value]) => (
+                    <div key={label} className="bg-white px-3 py-2 dark:bg-zinc-950">
+                      <div className="text-zinc-500">{label}</div>
+                      <div className="font-semibold tabular-nums">{value}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!pickedField || pickedField.holders.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-zinc-500">
+                  <Users size={26} className="text-zinc-400" />
+                  {pickedLine ? "Not allocated to any field staff yet." : "Pick a product to see who has it."}
+                </div>
+              ) : (
+                <div className="scroll-thin min-h-0 flex-1 overflow-auto">
+                  <table className="data-table compact">
+                    <thead className="sticky top-0 z-10 [&>tr>th]:bg-zinc-50 dark:[&>tr>th]:bg-zinc-900">
+                      <tr>
+                        <th>Field person</th>
+                        <th className="num">Given</th>
+                        <th className="num">Sold</th>
+                        <th className="num">Sales</th>
+                        <th className="num">In hand</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pickedField.holders.map((h) => {
+                        const through = pctOf(h.sold, h.allocated);
+                        return (
+                          <tr key={h._id} {...rowLink(`/stock/${h._id}`)}>
+                            <td>
+                              <Link href={`/stock/${h._id}`} className="flex items-center gap-2 hover:underline">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-400">
+                                  {initials(h.name)}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium leading-tight">{h.name}</span>
+                                  <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-zinc-500">
+                                    <span className="h-1 w-10 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                      <span className="block h-full rounded-full bg-green-500" style={{ width: `${Math.min(through, 1) * 100}%` }} />
+                                    </span>
+                                    {Math.round(through * 100)}% sold
+                                  </span>
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="num">{qty(h.allocated)}</td>
+                            <td className="num text-green-700 dark:text-green-400">{h.sold ? qty(h.sold) : "—"}</td>
+                            <td className="num">{h.soldAmount ? inr(h.soldAmount) : "—"}</td>
+                            <td className={`num font-semibold ${h.inHand < 0 ? "text-red-600" : ""}`} title={h.inHand < 0 ? "Sold more than given" : undefined}>
+                              {qty(h.inHand)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    {pickedField.holders.length > 1 && (
+                      <tfoot className="sticky bottom-0 [&>tr>td]:bg-zinc-50 dark:[&>tr>td]:bg-zinc-900">
+                        <tr className="font-semibold">
+                          <td>Total · {pickedField.holders.length}</td>
+                          <td className="num">{qty(pickedField.allocated)}</td>
+                          <td className="num">{qty(pickedField.sold)}</td>
+                          <td className="num">{inr(pickedField.soldAmount)}</td>
+                          <td className="num">{qty(pickedField.inHand)}</td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              )}
+            </div>
+            <RecentActivity key={version} onViewAll={() => goTab("history")} />
+            {/* Who is selling the most of what they were given. */}
             <div className="card flex min-h-0 flex-col overflow-hidden">
               <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
                 <h3 className="flex items-center gap-2 text-sm font-semibold">
                   <Trophy size={16} className="text-brand-600" /> Top field sellers
                 </h3>
-                <button onClick={() => goTab("people")} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">
-                  All →
+                <button onClick={() => goTab("people")} className="inline-flex items-center gap-0.5 text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">
+                  All <ChevronRight size={13} />
                 </button>
               </div>
               {field.top.length === 0 ? (
@@ -770,7 +1052,8 @@ function StockPortal() {
                 </ul>
               )}
             </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* ---- Field persons: allocated, sold, in hand, sales ---- */}
@@ -923,10 +1206,10 @@ function StockPortal() {
                         <div className="flex items-center justify-end gap-2">
                           {perm.add && (
                             <button
-                              onClick={() => setEntry({ target: { kind: "staff", id: r._id, name: r.name }, type: r.since ? "issue" : "opening" })}
+                              onClick={() => setDialog({ kind: "entry", target: { kind: "staff", id: r._id, name: r.name }, type: r.since ? "issue" : "opening" })}
                               className="whitespace-nowrap rounded-lg bg-brand-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-600"
                             >
-                              {r.since ? "Issue stock" : "Enter opening stock"}
+                              {r.since ? "Allocate" : "Opening stock"}
                             </button>
                           )}
                           <ArrowRight size={15} className="text-zinc-400" />
@@ -969,33 +1252,32 @@ function StockPortal() {
         </>
       )}
 
+
       {/* ---- Stock history: every movement ---- */}
       {tab === "history" && (
         <StockHistoryView key={version} staff={(rows ?? []).map((r) => ({ _id: r._id, name: r.name }))} />
       )}
 
-      {distributing && (
+      {dialog?.kind === "distribute" && (
         <DistributeDialog
           staff={(rows ?? []).map((r) => ({ _id: r._id, name: r.name, mobile: r.mobile }))}
-          store={store?.since ? store.lines : []}
-          onClose={() => setDistributing(false)}
-          onSaved={(people) => {
-            setDistributing(false);
-            saved(`Stock distributed to ${people} salesperson${people === 1 ? "" : "s"}. They see it in the app straight away.`);
+          onClose={() => setDialog(null)}
+          onSaved={saved}
+        />
+      )}
+      {dialog?.kind === "transfer" && <TransferDialog onClose={() => setDialog(null)} onSaved={saved} />}
+      {dialog?.kind === "warehouses" && (
+        <WarehousesDialog
+          onClose={() => setDialog(null)}
+          onSaved={(m) => {
+            setNotice(m);
+            setVersion((v) => v + 1);
+            load();
           }}
         />
       )}
-
-      {entry && (
-        <EntryDialog
-          target={entry.target}
-          initialType={entry.type}
-          onClose={() => setEntry(null)}
-          onSaved={() => {
-            setEntry(null);
-            saved("Saved. It shows in the stock history.");
-          }}
-        />
+      {dialog?.kind === "entry" && (
+        <EntryDialog target={dialog.target} initialType={dialog.type} onClose={() => setDialog(null)} onSaved={saved} />
       )}
     </div>
   );

@@ -7,7 +7,8 @@ import { ArrowLeft, Boxes, IndianRupee, Minus, PackageCheck, Plus, ShoppingBag, 
 
 import { api, type StaffStock, type StockEntryType } from "../../lib/api";
 import { LoadingBlock } from "../../components/loading";
-import { ActionBtn, EntryDialog, fmtDate, inr, qty, Stat } from "../stock-ui";
+import { ActionBtn, fmtDate, inr, qty, Stat } from "../stock-ui";
+import { EntryDialog } from "../stock-forms";
 import { StockHistoryView } from "../stock-history";
 import { usePerm } from "../../lib/use-perm";
 
@@ -30,6 +31,7 @@ export default function FieldPersonStockPage() {
   const [data, setData] = useState<StaffStock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [entry, setEntry] = useState<StockEntryType | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   /** Bumped after a save, so the history reloads. */
   const [version, setVersion] = useState(0);
 
@@ -45,6 +47,9 @@ export default function FieldPersonStockPage() {
   useEffect(load, [load]);
 
   const lines = data?.lines.filter((l) => l.allocated !== 0 || l.sold !== 0 || l.inHand !== 0) ?? [];
+  // An opening count only before anything was allocated; a return only of what they hold.
+  const started = (data?.history ?? []).some((m) => m.type === "issue" || m.type === "return");
+  const holding = lines.some((l) => l.inHand > 0);
   const total = {
     allocated: lines.reduce((n, l) => n + l.allocated, 0),
     sold: lines.reduce((n, l) => n + l.sold, 0),
@@ -59,6 +64,7 @@ export default function FieldPersonStockPage() {
       </Link>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {notice && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-400">{notice}</p>}
       {!data && !error && <LoadingBlock />}
 
       {data && (
@@ -76,10 +82,10 @@ export default function FieldPersonStockPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {perm.add && !data.since && <ActionBtn onClick={() => setEntry("opening")} icon={<Plus size={14} />} label="Opening stock" primary />}
-              {perm.add && <ActionBtn onClick={() => setEntry("issue")} icon={<Plus size={14} />} label="Issue stock" primary={!!data.since} />}
-              {perm.add && <ActionBtn onClick={() => setEntry("return")} icon={<Undo2 size={14} />} label="Record return" />}
-              {perm.edit && <ActionBtn onClick={() => setEntry("adjust")} icon={<Minus size={14} />} label="Adjust" />}
+              {perm.add && <ActionBtn onClick={() => setEntry("issue")} icon={<Plus size={14} />} label="Allocate stock" primary />}
+              {perm.add && holding && <ActionBtn onClick={() => setEntry("return")} icon={<Undo2 size={14} />} label="Record return" />}
+              {perm.add && !started && <ActionBtn onClick={() => setEntry("opening")} icon={<Plus size={14} />} label="Opening count" />}
+              {perm.edit && lines.length > 0 && <ActionBtn onClick={() => setEntry("adjust")} icon={<Minus size={14} />} label="Adjust" />}
             </div>
           </div>
 
@@ -126,7 +132,7 @@ export default function FieldPersonStockPage() {
                 {!lines.length && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-zinc-500">
-                      No stock allocated yet. Use <b>{data.since ? "Issue stock" : "Opening stock"}</b> above.
+                      No stock allocated yet. Use <b>Allocate stock</b> above.
                     </td>
                   </tr>
                 )}
@@ -162,8 +168,9 @@ export default function FieldPersonStockPage() {
           target={{ kind: "staff", id: data.staff._id, name: data.staff.name }}
           initialType={entry}
           onClose={() => setEntry(null)}
-          onSaved={() => {
+          onSaved={(m) => {
             setEntry(null);
+            setNotice(m);
             setVersion((v) => v + 1);
             load();
           }}

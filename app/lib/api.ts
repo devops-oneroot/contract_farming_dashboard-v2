@@ -1650,6 +1650,17 @@ export type EnquiryRow = {
   /** Who last changed the status, and when. */
   statusAt: string | null;
   statusBy: string;
+  /** The latest Exotel call to this farmer (from Enquiries or Telecalling). Missing on an older backend. */
+  lastCall?: {
+    _id: string;
+    at: string;
+    status: TeleCallStatus;
+    durationSec: number;
+    hasRecording: boolean;
+    by: string;
+  } | null;
+  /** How many calls this farmer has had. */
+  callCount?: number;
 };
 
 /**
@@ -1713,8 +1724,23 @@ export const api = {
   listEnquiries: (params: { search?: string } = {}) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
-    return json<{ items: EnquiryRow[]; total: number; categories: EnquiryCategory[] }>(`/api/enquiries?${q.toString()}`);
+    return json<{
+      items: EnquiryRow[];
+      total: number;
+      categories: EnquiryCategory[];
+      /** Whether Exotel calling is set up on the server. Missing on an older backend. */
+      calling?: { configured: boolean; missing: string[] };
+    }>(`/api/enquiries?${q.toString()}`);
   },
+  /** Call a farmer from the Enquiries page: Exotel rings this account's mobile, then the farmer (recorded). */
+  callEnquiryFarmer: (farmerId: string) =>
+    json<{ call: TeleCall }>(`/api/enquiries/${farmerId}/call`, { method: "POST" }),
+  /** Every call to this farmer, newest first, with recordings. */
+  enquiryFarmerCalls: (farmerId: string) =>
+    json<{ items: TeleCall[]; calling: { configured: boolean; missing: string[] } }>(`/api/enquiries/${farmerId}/calls`),
+  /** One call to this farmer now; the server asks Exotel while it is live. */
+  getEnquiryFarmerCall: (farmerId: string, callId: string) =>
+    json<{ call: TeleCall }>(`/api/enquiries/${farmerId}/calls/${callId}`),
   /** Who handles each department, leads per department, and the users that can be picked. */
   getEnquiryRoutes: () =>
     json<{

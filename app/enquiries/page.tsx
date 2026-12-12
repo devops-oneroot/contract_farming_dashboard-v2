@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banana, Clock, Droplets, FlaskConical, History, Landmark, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
+import { Banana, Clock, Droplets, FlaskConical, History, Landmark, Phone, PlayCircle, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
 
 import {
   api,
@@ -11,8 +11,13 @@ import {
   type EnquiryCrop,
   type EnquiryRow,
   type EnquiryStatusInput,
+  type TeleCall,
+  type TeleCallStatus,
 } from "../lib/api";
 import { EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
+import { EnquiryCallDialog, lastCallFrom } from "../components/enquiry-call";
+import { fmtDuration, fmtWhen as fmtCallWhen } from "../components/tele-call";
+import { useRowLink } from "../components/row-link";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
@@ -44,6 +49,26 @@ const IMPLEMENTS: Record<string, string> = {
   mulcher: "Mulcher",
 };
 const DRIP_PARTS: Record<string, string> = { laterals: "Laterals", attachments: "Attachments" };
+
+/**
+ * The two right-pinned columns, as on Field Sales: Call is fixed-width (the
+ * button, with the recording link under it) so Status can be pinned exactly that far from
+ * the edge.
+ */
+const CALL_COL = "w-[8.5rem] min-w-[8.5rem]";
+const STATUS_COL = "[--pin-offset:8.5rem]";
+
+/** A call's status in words, under the Call button. */
+const CALL_LABEL: Record<TeleCallStatus, string> = {
+  initiated: "Calling…",
+  ringing: "Ringing",
+  in_progress: "On call",
+  completed: "Completed",
+  no_answer: "No answer",
+  busy: "Busy",
+  failed: "Failed",
+  canceled: "Cancelled",
+};
 
 const fmtDate = (iso: string) =>
   iso ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-";
@@ -568,6 +593,7 @@ const SAID_YES: Record<EnquiryCategory, (e: EnquiryAnswers) => boolean> = {
  */
 export default function EnquiriesPage() {
   const { admin } = useAuth();
+  const rowLink = useRowLink();
   const canAssign = canDo(admin, "enquiries", "edit");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<EnquiryRow[]>([]);
@@ -582,6 +608,34 @@ export default function EnquiriesPage() {
   const [summaryRows, setSummaryRows] = useState<EnquiryRow[]>([]);
   /** The farmer whose enquiry status is being changed. */
   const [statusFor, setStatusFor] = useState<EnquiryRow | null>(null);
+  /** Whether Exotel calling is set up on the server (assumed so on an older backend). */
+  const [calling, setCalling] = useState<{ configured: boolean; missing: string[] }>({ configured: true, missing: [] });
+  /** The farmer whose call window is open, and the call just placed (null: only their calls). */
+  const [callFor, setCallFor] = useState<{ row: EnquiryRow; call: TeleCall | null } | null>(null);
+  /** The farmer a call is being placed to. */
+  const [placing, setPlacing] = useState<string | null>(null);
+
+  /** Ring this account's mobile, then the farmer; the call window follows the call. */
+  const callFarmer = async (row: EnquiryRow) => {
+    setPlacing(row._id);
+    setError(null);
+    try {
+      const { call } = await api.callEnquiryFarmer(row._id);
+      setCallFor({ row, call });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not place the call");
+    } finally {
+      setPlacing(null);
+    }
+  };
+
+  /** Put a farmer's latest call on their row. */
+  const putCalls = (farmerId: string, calls: TeleCall[]) => {
+    const put = (list: EnquiryRow[]) =>
+      list.map((x) => (x._id === farmerId ? { ...x, lastCall: lastCallFrom(calls), callCount: calls.length } : x));
+    setRows(put);
+    setSummaryRows(put);
+  };
 
   /** Save a status (the dialog shows any error) and put it on the row. */
   const saveStatus = async (row: EnquiryRow, input: EnquiryStatusInput) => {
@@ -625,6 +679,7 @@ export default function EnquiriesPage() {
             }
           }
           setCategories(r.categories);
+          if (r.calling) setCalling(r.calling);
           setError(null);
         })
         .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load enquiries"))
@@ -730,6 +785,27 @@ export default function EnquiriesPage() {
           onClose={() => setStatusFor(null)}
           onSave={(input) => saveStatus(statusFor, input)}
         />
+      )}
+
+      {callFor && (
+        <EnquiryCallDialog
+          farmer={{
+            _id: callFor.row._id,
+            name: callFor.row.name,
+            mobile: callFor.row.mobile,
+            place: [callFor.row.village, callFor.row.taluk, callFor.row.district].filter(Boolean).join(", "),
+          }}
+          call={callFor.call}
+          canCall={calling.configured}
+          onClose={() => setCallFor(null)}
+          onCalls={(calls) => putCalls(callFor.row._id, calls)}
+        />
+      )}
+
+      {!calling.configured && (
+        <p className="shrink-0 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          Calling through Exotel is not set up on the server yet (missing {calling.missing.join(", ")}).
+        </p>
       )}
 
       <DepartmentSummary rows={summaryRows} categories={categories} />
@@ -838,30 +914,36 @@ export default function EnquiriesPage() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      {/* .table-wrap: fills the rest of the window and scrolls inside itself,
-          under a header pinned to the top - the page never scrolls as a whole. */}
+      {/* The same table as Field Sales: one line per farmer, Farmer pinned left
+          and Call pinned right - the rest scrolls sideways between them.
+          Clicking a row opens the farmer's enquiry history; the Call, Recording
+          and Change buttons do their own thing (useRowLink skips them). */}
       <div className="table-wrap relative">
         {/* Loading: a spinner centred over the table. */}
         <LoadingOverlay show={loading} />
-        <table className="w-full border-collapse text-sm">
+        <table className="data-table">
           <thead>
             <tr>
-              {["Farmer", "Place", "Crops", "D.O.P", "Land", ...categories.map((c) => LABEL[c]), "Enquiry by", "Assigned to", "Onboarded by", "Date", "Status"].map(
-                (h, i) => (
-                  <th
-                    key={`${h}-${i}`}
-                    className="sticky top-0 z-10 h-11 whitespace-nowrap bg-zinc-50 px-3 text-left align-middle text-xs font-semibold uppercase tracking-wide text-zinc-500 shadow-[inset_0_-1px_0_var(--color-zinc-200)] dark:bg-zinc-900 dark:text-zinc-400 dark:shadow-[inset_0_-1px_0_var(--color-zinc-800)]"
-                  >
-                    {h}
-                  </th>
-                )
-              )}
+              <th className="pin-left pin-edge">Farmer</th>
+              <th>Place</th>
+              <th>Crops</th>
+              <th>D.O.P</th>
+              <th className="num">Land</th>
+              {categories.map((c) => (
+                <th key={c}>{LABEL[c]}</th>
+              ))}
+              <th>Enquiry by</th>
+              <th>Assigned to</th>
+              <th>Onboarded by</th>
+              <th>Date</th>
+              <th className={`pin-right pin-edge ${STATUS_COL}`}>Status</th>
+              <th className={`pin-right ${CALL_COL}`}>Call</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+          <tbody>
             {loading ? null : pageItems.length === 0 ? (
               <tr>
-                <td colSpan={10 + categories.length} className="py-10 text-center text-zinc-500">
+                <td colSpan={11 + categories.length} className="py-10 text-center text-zinc-500">
                   {categories.length === 0
                     ? "No enquiry department is assigned to you yet."
                     : search || activeFilters > 0
@@ -870,102 +952,139 @@ export default function EnquiriesPage() {
                 </td>
               </tr>
             ) : (
-              pageItems.map((r) => (
-                <tr
-                  key={r._id}
-                  onClick={() => setHistoryFor(r)}
-                  title="See this farmer's enquiry history"
-                  className="cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-900/40"
-                >
-                  <td className="px-3 py-2">
-                    <div className="font-medium">{r.name || "-"}</div>
-                    <div className="text-xs text-zinc-500">{r.mobile}</div>
-                  </td>
-                  <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">
-                    {[r.village, r.taluk, r.district].filter(Boolean).join(", ") || "-"}
-                  </td>
-                  <td className="px-3 py-2">
-                    <CropChips crops={r.crops} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <DopList plantings={r.crops.map((c) => ({ name: c.name, dop: c.dop ?? null }))} />
-                  </td>
-                  <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">
-                    <LandCell acres={r.acres} />
-                  </td>
-                  {categories.map((c) => (
-                    <td key={c} className="px-3 py-2">
-                      <Cell e={r.enquiry} cat={c} />
+              pageItems.map((r) => {
+                const place = [r.village, r.taluk, r.district].filter(Boolean).join(", ");
+                const assigned = r.assignedTo ?? [];
+                const why = r.status === "follow_up" || r.status === "not_genuine" ? r.statusReason || r.followUpReason : "";
+                return (
+                  <tr key={r._id} aria-label={`Open ${r.name || "farmer"}'s enquiry history`} {...rowLink(() => setHistoryFor(r))}>
+                    <td className="pin-left pin-edge">
+                      <div className="font-medium">{r.name || "—"}</div>
+                      <div className="text-xs text-zinc-500">{r.mobile}</div>
                     </td>
-                  ))}
-                  <td className="px-3 py-2">
-                    {r.enquiryByName ? (
-                      <>
-                        <div className="font-medium">{r.enquiryByName}</div>
-                        {r.enquiryAt && <div className="text-xs text-zinc-500">{fmtDate(r.enquiryAt)}</div>}
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-brand-600">
-                          <History size={11} /> History
-                        </div>
-                      </>
-                    ) : (
-                      // Saved before the app kept who recorded each enquiry.
-                      <span className="text-xs text-zinc-400" title="This enquiry was saved before the app started recording who shared it. It fills in the next time it is saved from the app.">
-                        Not recorded
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    {/* Missing on an older backend: treated as nobody. */}
-                    {(r.assignedTo ?? []).length === 0 ? (
-                      <span className="text-xs text-zinc-400" title="No one handles these departments yet - use Assign enquiries">
-                        Not assigned
-                      </span>
-                    ) : (
-                      <div className="space-y-1">
-                        {(r.assignedTo ?? []).map((a) => (
-                          <div key={`${a.type}-${a.id}`}>
-                            <div className="font-medium">
-                              {a.label}
-                              {a.type === "role" && <span className="ml-1 text-xs font-normal text-zinc-400">(role)</span>}
-                            </div>
-                            <div className="text-xs text-zinc-500">{a.categories.map((c) => LABEL[c]).join(", ")}</div>
-                          </div>
-                        ))}
+                    <td>
+                      <div className="max-w-56 truncate text-zinc-600 dark:text-zinc-300" title={place}>
+                        {place || "—"}
                       </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">{r.onboardedByName || "-"}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-zinc-600 dark:text-zinc-400">{fmtDate(r.createdAt)}</td>
-                  {/* Status: its own button, so the row's history does not pop open. */}
-                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-start gap-2">
-                      <EnquiryStatusPill status={r.status ?? "in_progress"} followUpAt={r.followUpAt} />
+                    </td>
+                    <td>
+                      <CropChips crops={r.crops} />
+                    </td>
+                    <td>
+                      <DopList plantings={r.crops.map((c) => ({ name: c.name, dop: c.dop ?? null }))} />
+                    </td>
+                    <td className="num">
+                      <LandCell acres={r.acres} />
+                    </td>
+                    {categories.map((c) => (
+                      <td key={c}>
+                        <Cell e={r.enquiry} cat={c} />
+                      </td>
+                    ))}
+                    <td>
+                      {r.enquiryByName ? (
+                        <>
+                          <div className="font-medium">{r.enquiryByName}</div>
+                          {r.enquiryAt && <div className="text-xs text-zinc-500">{fmtDate(r.enquiryAt)}</div>}
+                        </>
+                      ) : (
+                        // Saved before the app kept who recorded each enquiry.
+                        <span
+                          className="text-xs text-zinc-400"
+                          title="This enquiry was saved before the app started recording who shared it. It fills in the next time it is saved from the app."
+                        >
+                          Not recorded
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {/* Missing on an older backend: treated as nobody. */}
+                      {assigned.length === 0 ? (
+                        <span className="text-xs text-zinc-400" title="No one handles these departments yet - use Assign enquiries">
+                          Not assigned
+                        </span>
+                      ) : (
+                        <>
+                          <div className="font-medium">
+                            {assigned[0].label}
+                            {assigned[0].type === "role" && <span className="ml-1 text-xs font-normal text-zinc-400">(role)</span>}
+                            {assigned.length > 1 && (
+                              <span
+                                className="ml-1 text-xs font-normal text-zinc-500"
+                                title={assigned.map((a) => `${a.label}: ${a.categories.map((c) => LABEL[c]).join(", ")}`).join("\n")}
+                              >
+                                +{assigned.length - 1} more
+                              </span>
+                            )}
+                          </div>
+                          <div className="max-w-56 truncate text-xs text-zinc-500">
+                            {assigned[0].categories.map((c) => LABEL[c]).join(", ")}
+                          </div>
+                        </>
+                      )}
+                    </td>
+                    <td className="text-zinc-600 dark:text-zinc-300">{r.onboardedByName || "—"}</td>
+                    <td className="text-zinc-600 dark:text-zinc-300">{fmtDate(r.createdAt)}</td>
+                    <td className={`pin-right pin-edge ${STATUS_COL}`}>
+                      <div className="flex items-center gap-2">
+                        <EnquiryStatusPill status={r.status ?? "in_progress"} followUpAt={r.followUpAt} />
+                        <button
+                          type="button"
+                          onClick={() => setStatusFor(r)}
+                          className="rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                        >
+                          Change
+                        </button>
+                      </div>
+                      {/* Why: a follow-up's reason, or why it is Not genuine; else who set it. */}
+                      {why ? (
+                        <div className="mt-0.5 max-w-48 truncate text-[11px] text-zinc-500" title={why}>
+                          {why}
+                        </div>
+                      ) : r.statusBy ? (
+                        <div className="mt-0.5 text-[11px] text-zinc-400">
+                          by {r.statusBy}
+                          {r.statusAt ? ` · ${fmtDate(r.statusAt)}` : ""}
+                        </div>
+                      ) : null}
+                    </td>
+                    {/* Call through Exotel, then the latest call's recording - pinned right, like Field Sales' Bill. */}
+                    <td className={`pin-right ${CALL_COL}`}>
                       <button
                         type="button"
-                        onClick={() => setStatusFor(r)}
-                        className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs font-medium text-zinc-600 hover:border-brand-400 hover:text-brand-700 dark:border-zinc-700 dark:text-zinc-300"
+                        onClick={() => callFarmer(r)}
+                        disabled={placing === r._id || !calling.configured}
+                        title={calling.configured ? `Call ${r.name || r.mobile}` : "Calling through Exotel is not set up on the server yet"}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        Change
+                        {placing === r._id ? <Loader label="" size={13} /> : <Phone size={13} />} Call
                       </button>
-                    </div>
-                    {/* Why: a follow-up's reason, or why it is Not genuine. */}
-                    {(r.status === "follow_up" || r.status === "not_genuine") && (r.statusReason || r.followUpReason) ? (
-                      <div
-                        className="mt-1 max-w-[14rem] truncate text-[11px] text-zinc-500"
-                        title={r.statusReason || r.followUpReason}
-                      >
-                        {r.statusReason || r.followUpReason}
-                      </div>
-                    ) : null}
-                    {r.statusBy ? (
-                      <div className="mt-0.5 whitespace-nowrap text-[11px] text-zinc-400">
-                        by {r.statusBy}
-                        {r.statusAt ? ` · ${fmtDate(r.statusAt)}` : ""}
-                      </div>
-                    ) : null}
-                  </td>
-                </tr>
-              ))
+                      {/* Under the button: the latest call's recording (or its status), opening every call. */}
+                      {r.lastCall ? (
+                        <button
+                          type="button"
+                          onClick={() => setCallFor({ row: r, call: null })}
+                          title={[
+                            CALL_LABEL[r.lastCall.status] ?? r.lastCall.status,
+                            r.lastCall.durationSec > 0 ? fmtDuration(r.lastCall.durationSec) : "",
+                            fmtCallWhen(r.lastCall.at),
+                            r.lastCall.by ? `by ${r.lastCall.by}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-brand-600 hover:underline"
+                        >
+                          <PlayCircle size={12} />
+                          {r.lastCall.hasRecording ? "Recording" : CALL_LABEL[r.lastCall.status] ?? "Calls"}
+                          {(r.callCount ?? 0) > 1 ? ` (${r.callCount})` : ""}
+                        </button>
+                      ) : (
+                        <div className="mt-0.5 text-[11px] text-zinc-400">Not called yet</div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

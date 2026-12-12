@@ -1,6 +1,5 @@
 "use client";
 
-import { Sprout } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { api, type Person } from "../lib/api";
@@ -62,20 +61,21 @@ export function AcresCovered({ agronomists }: { agronomists: Person[] }) {
   }, [who]);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <Sprout size={15} className="shrink-0 text-brand-600" />
-      <span className="text-zinc-500">Acres covered</span>
-      <AgronomistMultiSelect
-        agronomists={agronomists}
-        value={picked}
-        onChange={(ids) => {
-          setPicked(ids);
-          // Cleared here rather than in the effect: the old number must not sit
-          // under a newly chosen name for even a moment.
-          setCoverage(null);
-        }}
-        allLabel="Choose agronomists…"
-      />
+    <div className="flex flex-wrap items-end gap-1 text-sm">
+      <div className="flex flex-col">
+        <span className="text-zinc-600">Acres covered</span>
+        <AgronomistMultiSelect
+          agronomists={agronomists}
+          value={picked}
+          onChange={(ids) => {
+            setPicked(ids);
+            // Cleared here rather than in the effect: the old number must not sit
+            // under a newly chosen name for even a moment.
+            setCoverage(null);
+          }}
+          allLabel="Choose agronomists…"
+        />
+      </div>
 
       {who && coverage === null && <span className="text-xs text-zinc-400">counting…</span>}
 
@@ -90,7 +90,7 @@ export function AcresCovered({ agronomists }: { agronomists: Person[] }) {
       )}
 
       {who && coverage && coverage !== "error" && coverage !== "stale-server" && (
-        <span className="flex flex-wrap items-center gap-x-2 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800 dark:bg-brand-950/40 dark:text-brand-300">
+        <span className="flex flex-wrap items-center gap-x-2 rounded-lg bg-brand-50 p-1.5 text-sm font-semibold text-brand-800 dark:bg-brand-950/40 dark:text-brand-300">
           {coverage.acres.toLocaleString("en-IN")} acres
           <span className="text-xs font-normal text-brand-700/70 dark:text-brand-400/70">
             across {coverage.farmers} farmer{coverage.farmers === 1 ? "" : "s"}{" "}

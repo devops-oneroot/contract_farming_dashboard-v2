@@ -10,7 +10,8 @@ export const MODULE_INFO: Record<string, { label: string; hrefs: string[] }> = {
   dashboard: { label: "Dashboard", hrefs: ["/"] },
   analysis: { label: "Sales Analysis", hrefs: ["/analysis"] },
   land: { label: "Land Under Cultivation", hrefs: ["/land"] },
-  farmers: { label: "Farmers", hrefs: ["/farmers"] },
+  // Satellite reads the same farmer data, so it opens for whoever may see farmers.
+  farmers: { label: "Farmers", hrefs: ["/farmers", "/satellite"] },
   fpos: { label: "FPOs", hrefs: ["/fpos"] },
   agronomists: { label: "Agronomists", hrefs: ["/agronomists"] },
   crops: { label: "Crops", hrefs: ["/crops"] },

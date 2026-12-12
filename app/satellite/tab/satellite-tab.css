@@ -1,0 +1,202 @@
+/*
+ * The satellite tab inside the dashboard. The card frames are Tailwind
+ * (tab/SatelliteCards.tsx); these rules style the HTML tab/dashboard.js writes
+ * into them - the imagery strip and the NDVI map's notes - in the dashboard's font
+ * and neutrals, light and dark. Scoped under .sat-tab: nothing else changes.
+ */
+.sat-tab {
+  --st-ink: #18181b;
+  --st-mut: #71717a;
+  --st-line: #e4e4e7;
+  --st-soft: #f4f4f5;
+  --st-card: #fff;
+  --st-up: #15803d;
+  --st-up-bg: #dcfce7;
+  --st-down: #b91c1c;
+  --st-down-bg: #fee2e2;
+  --st-flat: #52525b;
+  --st-flat-bg: #f4f4f5;
+  --st-warn: #b45309;
+  --st-ring: var(--brand-400);
+  font-family: var(--font-sans);
+  color: var(--st-ink);
+}
+[data-theme="dark"] .sat-tab {
+  --st-ink: #f4f4f5;
+  --st-mut: #a1a1aa;
+  --st-line: #27272a;
+  --st-soft: #18181b;
+  --st-card: #09090b;
+  --st-up: #4ade80;
+  --st-up-bg: rgb(20 83 45 / 0.45);
+  --st-down: #f87171;
+  --st-down-bg: rgb(127 29 29 / 0.45);
+  --st-flat: #a1a1aa;
+  --st-flat-bg: #27272a;
+  --st-warn: #fbbf24;
+  --st-ring: var(--brand-700);
+}
+.sat-tab .sat-main {
+  display: grid;
+  gap: 16px;
+}
+
+/* ---------------------------------------------------------------- text */
+.sat-tab .src {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--st-mut);
+  margin-top: 10px;
+}
+.sat-tab .src b {
+  color: var(--st-ink);
+}
+.sat-tab .muted {
+  color: var(--st-mut);
+  font-size: 11.5px;
+}
+.sat-tab .err {
+  color: var(--st-down);
+  font-size: 13px;
+}
+.sat-tab .risk-high {
+  color: var(--st-down);
+  font-weight: 600;
+}
+.sat-tab .risk-med {
+  color: var(--st-warn);
+  font-weight: 600;
+}
+.sat-tab .risk-low {
+  color: var(--st-up);
+  font-weight: 600;
+}
+/* ---------------------------------------------------------------- strips */
+.sat-tab .thumbs {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  scrollbar-width: thin;
+}
+.sat-tab .thumbs figure {
+  flex: none;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  font-size: 12px;
+  color: var(--st-ink);
+}
+/* The fallback when a scene cannot be cut: its full-tile thumbnail. */
+.sat-tab .thumbs img {
+  display: block;
+  max-width: none;
+  width: 140px;
+  height: 140px;
+  object-fit: cover;
+  background: var(--st-soft);
+}
+.sat-tab .thumbs figure > figcaption {
+  padding: 8px 10px 10px;
+}
+
+/* Imagery strip: picture, date and tile cloud, NDVI and its change. */
+.sat-tab .sat-shot a {
+  border-bottom: 1px solid var(--st-line);
+}
+.sat-tab .sat-shot a img {
+  width: 300px;
+  height: 300px;
+}
+.sat-tab .cap-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sat-tab .cap-row b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sat-tab .cloud {
+  font-size: 11px;
+  color: var(--st-mut);
+}
+.sat-tab .ndvi-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  min-height: 22px;
+}
+.sat-tab .nv {
+  font-size: 12px;
+  color: var(--st-mut);
+}
+.sat-tab .nv b {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--st-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Change from the clear pass before: ▲ greener, ▼ less green, ● steady. */
+.sat-tab .chg {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sat-tab .chg small {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.sat-tab .chg.up {
+  color: var(--st-up);
+  background: var(--st-up-bg);
+}
+.sat-tab .chg.down {
+  color: var(--st-down);
+  background: var(--st-down-bg);
+}
+.sat-tab .chg.flat {
+  color: var(--st-flat);
+  background: var(--st-flat-bg);
+}
+.sat-tab .vs {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--st-mut);
+  white-space: nowrap;
+}
+.sat-tab .ndvi-badge .vs {
+  display: inline;
+  margin: 0;
+}
+
+.sat-tab .pix {
+  image-rendering: pixelated;
+}
+.sat-tab .blab {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}

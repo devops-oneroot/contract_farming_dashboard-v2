@@ -1692,6 +1692,154 @@ export type EnquiryCrop = {
   dop?: string | null;
 };
 
+// ---- Crop Pulse (farmer page): weather, soil, satellite and disease risk for a farm.
+
+/** Where the readings are taken: the drawn boundary, else a small square around the GPS point. */
+export type InsightFarm = {
+  source: "boundary" | "gps";
+  centre: { latitude: number; longitude: number };
+  polygon: { latitude: number; longitude: number }[];
+  areaAcres: number | null;
+};
+
+/** Each section answers 200 with a status, so one failing service never blanks the tab. */
+export type InsightMissing = { status: "no_location" | "error"; message: string };
+
+export type SoilMoistureKey =
+  | "soil_moisture_0_to_1cm"
+  | "soil_moisture_3_to_9cm"
+  | "soil_moisture_9_to_27cm"
+  | "soil_moisture_27_to_81cm";
+
+export type WeatherDay = {
+  date: string;
+  forecast: boolean;
+  today: boolean;
+  tMax: number | null;
+  tMin: number | null;
+  tMean: number | null;
+  rain: number;
+  rainChance: number | null;
+  rhMax: number | null;
+  rhMin: number | null;
+  rhMean: number | null;
+  et0: number | null;
+  windMax: number | null;
+  /** WMO weather code. */
+  code: number | null;
+  wetHours: number;
+  humidHours: number;
+  /** Modelled soil moisture, m³/m³, day mean per depth. */
+  soil: Record<SoilMoistureKey, number | null>;
+  soilTemp: number | null;
+};
+
+export type RiskLevel = "low" | "medium" | "high";
+export type RiskItem = {
+  crop: string;
+  group: string;
+  id: string;
+  name: string;
+  kind: "disease" | "pest";
+  /** What to look for in the field. */
+  look: string;
+  level: RiskLevel;
+  past: { level: RiskLevel; reason: string; days: string[] };
+  next: { level: RiskLevel; reason: string; days: string[] };
+  reason: string;
+  when: string;
+};
+
+export type FarmWeather = {
+  status: "ok";
+  farm: InsightFarm;
+  crops: string[];
+  provider: string;
+  elevation: number | null;
+  current: { time: string; temp: number | null; humidity: number | null; rain: number | null; wind: number | null; code: number | null } | null;
+  today: string;
+  /** The day everything is shown as of: today, or the date picked. */
+  asOf: string;
+  /** "history" when the date is older than the live 30-day window. */
+  mode: "live" | "history";
+  days: WeatherDay[];
+  soilNow: { depth: string; key: SoilMoistureKey; value: number | null }[];
+  risk: {
+    items: RiskItem[];
+    summary: Record<RiskLevel, number>;
+    windows: { past: [string, string] | null; next: [string, string] | null };
+  };
+  fetchedAt: string;
+};
+
+export type SoilProp = { unit: string; byDepth: Record<string, number | null>; topsoil: number | null };
+export type FarmSoil = {
+  status: "ok";
+  available: boolean;
+  provider?: string;
+  depths: string[];
+  props: Partial<Record<"phh2o" | "soc" | "nitrogen" | "clay" | "sand" | "silt" | "cec" | "bdod", SoilProp>>;
+  texture: string | null;
+  /** Typical field capacity / wilting point for the texture, m³/m³. */
+  water: { fc: number; wp: number } | null;
+  fetchedAt: string;
+};
+
+export type SatelliteScene = {
+  item: string;
+  date: string;
+  tileCloud: number;
+  ndvi: number | null;
+  ndmi: number | null;
+  ndre: number | null;
+  ndviMin?: number | null;
+  ndviMax?: number | null;
+  /** Share of the field under cloud or shadow, 0-1. */
+  cloud: number | null;
+  pixels: number;
+  usable: boolean;
+  error?: string;
+};
+export type FarmSatellite = {
+  status: "ok";
+  farm: InsightFarm;
+  provider: string;
+  historyDays: number;
+  maxCloud: number;
+  /** The picture's extent, [minLon, minLat, maxLon, maxLat]. */
+  bbox: [number, number, number, number];
+  scenes: SatelliteScene[];
+  pending: number;
+  fetchedAt: string;
+};
+
+/** A lab soil test. N, P, K kg/ha; EC dS/m; organic carbon %. */
+export type SoilTest = {
+  _id: string;
+  sampledAt: string;
+  lab: string;
+  nitrogen: number | null;
+  phosphorus: number | null;
+  potassium: number | null;
+  ph: number | null;
+  ec: number | null;
+  organicCarbon: number | null;
+  notes: string;
+  createdByName: string;
+  createdAt: string;
+};
+export type SoilTestInput = {
+  sampledAt: string;
+  lab?: string;
+  nitrogen?: string;
+  phosphorus?: string;
+  potassium?: string;
+  ph?: string;
+  ec?: string;
+  organicCarbon?: string;
+  notes?: string;
+};
+
 export const api = {
   // Admin auth. There is no register/sign-up: admins are created from the Account tab.
   login: (mobile: string, password: string) =>
@@ -2057,6 +2205,46 @@ export const api = {
     }),
   listUserCrops: (userId: string) => json<Crop[]>(`/api/users/${userId}/crops`),
 
+  // Crop Pulse. `refresh` skips the stored reading and asks the source again.
+  /**
+   * As of `date` (yyyy-mm-dd, the end of the date filter) when given: that day,
+   * its neighbours, and the risk around it. `from` (the filter's start) pulls
+   * in every day back to it.
+   */
+  getFarmWeather: (id: string, refresh = false, date?: string, from?: string) => {
+    const q = new URLSearchParams();
+    if (refresh) q.set("refresh", "1");
+    if (date) q.set("date", date);
+    if (from) q.set("from", from);
+    const qs = q.toString();
+    return json<FarmWeather | InsightMissing>(`/api/users/${id}/insights/weather${qs ? `?${qs}` : ""}`);
+  },
+  getFarmSoil: (id: string, refresh = false) =>
+    json<FarmSoil | InsightMissing>(`/api/users/${id}/insights/soil${refresh ? "?refresh=1" : ""}`),
+  getFarmSatellite: (id: string, refresh = false) =>
+    json<FarmSatellite | InsightMissing>(`/api/users/${id}/insights/satellite${refresh ? "?refresh=1" : ""}`),
+  /**
+   * One satellite pass over the farm as a PNG, fetched with the sign-in token
+   * and handed back as an object URL. The caller revokes it.
+   */
+  /** One pass as a picture; kind "photo" (item "") is the sharp, undated Esri photo of the same box. */
+  farmSatelliteImage: async (id: string, item: string, kind: "tc" | "ndvi" | "ndmi" | "photo", size: 256 | 512 = 512) => {
+    const q = new URLSearchParams({ item, kind, size: String(size) });
+    const res = await fetch(`${API_URL}/api/users/${id}/insights/satellite/image?${q}`, { headers: authHeaders() });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error((data as { message?: string })?.message || `Picture failed (${res.status})`);
+    }
+    return URL.createObjectURL(await res.blob());
+  },
+  listSoilTests: (id: string) => json<SoilTest[]>(`/api/users/${id}/soil-tests`),
+  addSoilTest: (id: string, body: SoilTestInput) =>
+    json<SoilTest>(`/api/users/${id}/soil-tests`, { method: "POST", body: JSON.stringify(body) }),
+  deleteSoilTest: (id: string, testId: string) =>
+    json<{ ok: true }>(`/api/users/${id}/soil-tests/${testId}`, { method: "DELETE" }),
+  /** Disease reports field staff raised for this farmer. */
+  listFarmerDiseaseReports: (farmerId: string) =>
+    json<DiseaseReport[]>(`/api/disease-reports?farmer=${encodeURIComponent(farmerId)}`),
   addUserCrop: (
     userId: string,
     body: { name: string; variety?: string; dop?: string | null; area?: number | null }

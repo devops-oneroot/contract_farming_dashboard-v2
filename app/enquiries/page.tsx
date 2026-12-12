@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banana, Clock, Droplets, FlaskConical, History, Landmark, Phone, PlayCircle, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
+import { Banana, Check, Clock, Droplets, FlaskConical, History, Landmark, Phone, PlayCircle, Ruler, Search, ShieldCheck, Sprout, Tractor, UserCog, UserPlus, X } from "lucide-react";
 
 import {
   api,
@@ -313,8 +313,23 @@ function itemCounts(rows: EnquiryRow[], pick: (r: EnquiryRow) => string[], label
 /**
  * One card per department the viewer handles: how many leads said Yes, and
  * for tractor implements and drip irrigation, how many asked for each item.
+ *
+ * Each card is also the department filter: a click shows only that
+ * department's leads (the same filter as Department in the bar, kept in step),
+ * a second click shows all again.
  */
-function DepartmentSummary({ rows, categories }: { rows: EnquiryRow[]; categories: EnquiryCategory[] }) {
+function DepartmentSummary({
+  rows,
+  categories,
+  active,
+  onPick,
+}: {
+  rows: EnquiryRow[];
+  categories: EnquiryCategory[];
+  /** The department filter now applied ("" = all). */
+  active: "" | EnquiryCategory;
+  onPick: (d: "" | EnquiryCategory) => void;
+}) {
   if (!categories.length) return null;
   const yes = {
     tractor: rows.filter((r) => r.enquiry.tractorImplements === true || r.enquiry.implements.length > 0),
@@ -338,10 +353,31 @@ function DepartmentSummary({ rows, categories }: { rows: EnquiryRow[]; categorie
         const Icon = d.icon;
         const list = items[d.key];
         const n = yes[d.key].length;
+        const on = active === d.key;
+        const pick = () => onPick(on ? "" : d.key);
         return (
+          // A div with button behaviour, not a <button>: it holds the hover
+          // popover, which is block content a button may not contain.
           <div
             key={d.key}
-            className="group relative flex h-full flex-col rounded-xl border border-zinc-200 bg-white p-3 transition hover:border-brand-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-brand-500/40"
+            role="button"
+            tabIndex={0}
+            aria-pressed={on}
+            title={on ? "Showing only these leads - click to show all" : `Show only ${d.label} leads`}
+            onClick={pick}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                pick();
+              }
+            }}
+            className={`group relative flex h-full cursor-pointer select-none flex-col rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ${
+              on
+                ? "border-brand-500 bg-brand-50 shadow-md ring-2 ring-brand-500/25 dark:border-brand-500 dark:bg-brand-500/10"
+                : `border-zinc-200 bg-white hover:border-brand-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-brand-500/40 ${
+                    active ? "opacity-60 hover:opacity-100" : ""
+                  }`
+            }`}
           >
             <div className="flex items-start gap-2">
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${d.tint}`}>
@@ -353,6 +389,11 @@ function DepartmentSummary({ rows, categories }: { rows: EnquiryRow[]; categorie
               </div>
             </div>
             <div className="mt-2 line-clamp-2 text-sm font-semibold leading-tight">{d.label}</div>
+            {on ? (
+              <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-brand-700 dark:text-brand-300">
+                <Check size={12} /> Filtered · click to clear
+              </div>
+            ) : null}
 
             {/* Hover detail popover: the item breakdown, or a short summary. */}
             <div className="pointer-events-none absolute left-0 right-0 top-full z-30 mt-1 hidden rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-xl group-hover:block dark:border-zinc-700 dark:bg-zinc-900">
@@ -808,7 +849,7 @@ export default function EnquiriesPage() {
         </p>
       )}
 
-      <DepartmentSummary rows={summaryRows} categories={categories} />
+      <DepartmentSummary rows={summaryRows} categories={categories} active={dept} onPick={setDept} />
 
       {/* Search + filters on every dimension, in the bar under the top bar (a portal). */}
       <ScreenFilters onClear={search || activeFilters > 0 ? clearFilters : undefined}>

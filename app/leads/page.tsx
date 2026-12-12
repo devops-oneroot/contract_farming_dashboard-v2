@@ -5,7 +5,6 @@ import { Eye, EyeOff, MapPin, Phone, Search } from "lucide-react";
 
 import { api, type Lead, type LeadsPage, type TeleCall } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { useDateRange } from "../lib/date-range";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
@@ -40,19 +39,9 @@ export default function LeadsPage() {
   const [district, setDistrict] = useState("");
   const [taluk, setTaluk] = useState("");
   const [village, setVillage] = useState("");
-  // Date filter (IST days) from the bar under the top bar, sent to the server
-  // with the rest.
-  const { from, to } = useDateRange();
+  // No date filter, like Enquiries: leads are a list to work through, not a
+  // day's activity, so the top bar shows no dates on this screen.
   const [reloadKey, setReloadKey] = useState(0);
-
-  // A new range goes back to page one. It is picked in the bar rather than
-  // here, so this notices the change while rendering instead of in a handler.
-  const rangeKey = `${from}|${to}`;
-  const [seenRange, setSeenRange] = useState(rangeKey);
-  if (seenRange !== rangeKey) {
-    setSeenRange(rangeKey);
-    setPage(1);
-  }
   const [calling, setCalling] = useState<string | null>(null);
   const [active, setActive] = useState<TeleCall | null>(null);
   const { admin } = useAuth();
@@ -77,8 +66,6 @@ export default function LeadsPage() {
           district: district || undefined,
           taluk: taluk || undefined,
           village: village || undefined,
-          from: from || undefined,
-          to: to || undefined,
           page,
           limit: PAGE_SIZE,
         })
@@ -90,7 +77,7 @@ export default function LeadsPage() {
         .finally(() => setLoading(false));
     }, 300);
     return () => clearTimeout(t);
-  }, [query, district, taluk, village, from, to, page, reloadKey]);
+  }, [query, district, taluk, village, page, reloadKey]);
 
   /** Every filter change goes back to page one. */
   const applyFilter = (set: (v: string) => void) => (value: string) => {

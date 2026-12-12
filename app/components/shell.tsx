@@ -21,6 +21,7 @@ import {
   MessageCircle,
   ShoppingBag,
   Navigation,
+  Satellite,
   Bug,
   Building2,
   BarChart3,
@@ -112,7 +113,9 @@ const NAV_GROUPS: {
     items: [
       { href: "/calls", label: "Calls", icon: Phone },
       { href: "/visits", label: "Farm Visits", icon: MapPin },
-      { href: "/tracking", label: "Tracking", icon: Navigation },      { href: "/disease-reports", label: "Disease Reports", icon: Bug },
+      { href: "/tracking", label: "Tracking", icon: Navigation },
+      // Crop Growth: each farm from space - its crop growth (Sentinel-2 NDVI). Address kept as /satellite.
+      { href: "/satellite", label: "Crop Growth", icon: Satellite },      { href: "/disease-reports", label: "Disease Reports", icon: Bug },
       { href: "/reports", label: "Daily Reports", icon: ClipboardList },
       { href: "/recordings", label: "Recordings", icon: AudioLines },
       { href: "/field-users", label: "App Users", icon: Contact },
@@ -146,7 +149,8 @@ const TITLES: Record<string, string> = {
   "/stock": "Stock",
   "/calls": "Call Logs & Recordings",
   "/visits": "Farm Visits",
-  "/tracking": "Tracking & Distance",  "/disease-reports": "Crop Disease Reports",
+  "/tracking": "Tracking & Distance",
+  "/satellite": "Crop Growth",  "/disease-reports": "Crop Disease Reports",
   "/reports": "Daily Reports",
   "/field-users": "App Users · Field staff",
   "/farmer-meetups": "Farmer Meetup",

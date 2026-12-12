@@ -42,6 +42,7 @@ export function TrendChart({
   shortFormat = shortMoney,
   emptyLabel = "No sales in this period",
   color = BLUE,
+  highlight = null,
 }: {
   points: {
     label: string;
@@ -64,6 +65,8 @@ export function TrendChart({
   emptyLabel?: string;
   /** The series hue, a --viz-* variable. Blue by default. */
   color?: string;
+  /** A point to keep marked (a selected date), shown whenever nothing is hovered. */
+  highlight?: number | null;
 }) {
   const gid = useId();
   const [hover, setHover] = useState<number | null>(null);
@@ -170,6 +173,29 @@ export function TrendChart({
             {i % every === 0 ? p.label : ""}
           </text>
         ))}
+
+        {/* The selected point, kept marked while nothing is hovered. */}
+        {hover === null && highlight != null && points[highlight] ? (
+          <g>
+            <line
+              x1={x(highlight)}
+              x2={x(highlight)}
+              y1={PAD.top}
+              y2={PAD.top + ih}
+              className="stroke-zinc-400 dark:stroke-zinc-600"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+            <circle
+              cx={x(highlight)}
+              cy={y(points[highlight].value)}
+              r="5"
+              fill={color}
+              className="stroke-white dark:stroke-zinc-950"
+              strokeWidth="2"
+            />
+          </g>
+        ) : null}
 
         {/* The hovered point, ringed in the surface colour so it stays legible
             where it sits on the line. */}
@@ -740,6 +766,172 @@ function Empty({ height, label }: { height: number; label: string }) {
       style={{ height }}
     >
       {label}
+    </div>
+  );
+}
+
+/**
+ * Change against a zero line: each bar rises above it for a gain and falls
+ * below it for a loss - the crop's greenness from one satellite image to the
+ * next, say.
+ *
+ * Polarity is carried by position first (above or below the line) and by the
+ * signed figure in the hover, so the two hues are a second cue, never the
+ * only one. Changes inside `steady` draw in neutral gray: noise between two
+ * images is not growth. The scale is symmetric about zero, so a drop and a
+ * gain of the same size are bars of the same length.
+ */
+export function DivergingBars({
+  rows,
+  height = 220,
+  format = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(2)}`,
+  steady = 0,
+  up = "var(--viz-6)",
+  down = "var(--viz-8)",
+  emptyLabel = "Nothing to compare",
+  highlight = null,
+  onPick,
+}: {
+  rows: { label: string; value: number; title?: string; notes?: string[] }[];
+  height?: number;
+  format?: (n: number) => string;
+  /** Changes this small or smaller are drawn neutral ("steady"). */
+  steady?: number;
+  up?: string;
+  down?: string;
+  emptyLabel?: string;
+  /** A bar to keep marked (the open image). */
+  highlight?: number | null;
+  /** Clicking a bar. */
+  onPick?: (i: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(800);
+  const [hover, setHover] = useState<number | null>(null);
+  const empty = rows.length === 0;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setW(Math.max(260, Math.round(entry.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [empty]);
+
+  if (empty) return <Empty height={height} label={emptyLabel} />;
+
+  const H = height;
+  const PAD = { top: 14, right: 12, bottom: 26, left: 48 };
+  const iw = W - PAD.left - PAD.right;
+  const ih = H - PAD.top - PAD.bottom;
+  // Symmetric, and never so tight that a tiny wobble fills the plot.
+  const lim = Math.max(...rows.map((r) => Math.abs(r.value)), steady * 3, 0.05) * 1.1;
+  const y = (v: number) => PAD.top + ih / 2 - (v / lim) * (ih / 2);
+  const zero = y(0);
+  const band = iw / rows.length;
+  // Thin marks: at most 24px, and the rest of the band is air (>= 2px gap).
+  const bw = Math.max(2, Math.min(24, band * 0.62, band - 2));
+  const cx = (i: number) => PAD.left + band * i + band / 2;
+  const R = Math.min(4, bw / 2);
+
+  const fit = Math.max(2, Math.min(8, Math.floor(iw / 60)));
+  const every = Math.max(1, Math.ceil(rows.length / fit));
+  const ticks = [-lim / 1.1, 0, lim / 1.1];
+
+  const hueOf = (v: number) => (Math.abs(v) <= steady ? "#85858d" : v > 0 ? up : down);
+
+  /** A bar with a 4px rounded data end, square where it meets the zero line. */
+  const barPath = (i: number, v: number) => {
+    const x0 = cx(i) - bw / 2;
+    const x1 = x0 + bw;
+    const end = y(v);
+    const h = Math.abs(end - zero);
+    if (h < 0.5) return `M${x0},${zero - 0.75}H${x1}V${zero + 0.75}H${x0}Z`;
+    const r = Math.min(R, h);
+    return v >= 0
+      ? `M${x0},${zero}V${end + r}Q${x0},${end} ${x0 + r},${end}H${x1 - r}Q${x1},${end} ${x1},${end + r}V${zero}Z`
+      : `M${x0},${zero}V${end - r}Q${x0},${end} ${x0 + r},${end}H${x1 - r}Q${x1},${end} ${x1},${end - r}V${zero}Z`;
+  };
+
+  const tipAt = hover === null ? 0.5 : cx(hover) / W;
+  const tipShift = tipAt < 0.25 ? "" : tipAt > 0.75 ? "-translate-x-full" : "-translate-x-1/2";
+  const marked = hover ?? highlight;
+
+  return (
+    <div ref={box} className="relative w-full">
+      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label="Change from each image to the next" style={{ height }}>
+        {/* Recessive grid, and the zero line a step stronger: it is the baseline. */}
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(t)}
+              y2={y(t)}
+              className={t === 0 ? "stroke-zinc-300 dark:stroke-zinc-700" : "stroke-zinc-200 dark:stroke-zinc-800"}
+              strokeWidth="1"
+            />
+            <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" className="fill-zinc-400 text-[11px]">
+              {t === 0 ? "0" : format(t)}
+            </text>
+          </g>
+        ))}
+
+        {marked != null && rows[marked] ? (
+          <rect x={cx(marked) - band / 2} y={PAD.top} width={band} height={ih} className="fill-zinc-100 dark:fill-zinc-900" />
+        ) : null}
+
+        {rows.map((r, i) => (
+          <path
+            key={`b${i}`}
+            d={barPath(i, r.value)}
+            fill={hueOf(r.value)}
+            className={`transition-opacity ${marked === null || marked === i ? "" : "opacity-55"}`}
+          />
+        ))}
+
+        {rows.map((r, i) => (
+          <text key={`x${i}`} x={cx(i)} y={H - 8} textAnchor="middle" className="fill-zinc-400 text-[11px]">
+            {i % every === 0 ? r.label : ""}
+          </text>
+        ))}
+
+        {/* Each bar owns its full-height band: a 6px bar is too thin to aim at. */}
+        {rows.map((r, i) => (
+          <rect
+            key={`h${i}`}
+            x={cx(i) - band / 2}
+            y={PAD.top}
+            width={band}
+            height={ih}
+            fill="transparent"
+            className={onPick ? "cursor-pointer" : undefined}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            onClick={onPick ? () => onPick(i) : undefined}
+          />
+        ))}
+      </svg>
+
+      {hover !== null ? (
+        <div
+          className={`pointer-events-none absolute z-10 w-max max-w-[16rem] ${tipShift} rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900`}
+          style={{ left: `${tipAt * 100}%`, top: 0 }}
+        >
+          <div className="font-semibold">{rows[hover].title ?? rows[hover].label}</div>
+          <div className="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200">
+            <span className="inline-block h-2 w-2 rounded-sm" style={{ background: hueOf(rows[hover].value) }} />
+            <span className="font-semibold tabular-nums">{format(rows[hover].value)}</span>
+            <span className="text-zinc-500">
+              {Math.abs(rows[hover].value) <= steady ? "steady" : rows[hover].value > 0 ? "gain" : "drop"}
+            </span>
+          </div>
+          {rows[hover].notes?.map((n, i) => (
+            <div key={i} className="text-zinc-500">
+              {n}
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Search } from "lucide-react";
-import { api, Person, ProductSale, Region, saleBuyer } from "../lib/api";
+import { CheckCircle2, Download, Phone, Search } from "lucide-react";
+import { api, Person, ProductSale, Region, saleBuyer, type TeleCall } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { TeleCallDialog } from "../components/tele-call";
 import { EditSaleDialog } from "../components/edit-sale-dialog";
 import { isLateEntry, LateEntryTag } from "../components/late-entry-tag";
 import {
@@ -19,7 +21,7 @@ import { ExcelExport } from "../components/excel-export";
 import { SALE_COLUMNS, saleLines } from "../components/sale-export";
 import { Select, Dropdown } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
-import { LoadingBlock } from "../components/loading";
+import { Loader, LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { useDateRange } from "../lib/date-range";
 import { usePerm } from "../lib/use-perm";
@@ -32,10 +34,44 @@ import { useRowLink } from "../components/row-link";
  */
 const TOTAL_COL = "w-[8.5rem] min-w-[8.5rem]";
 const BILL_COL = "[--pin-offset:8.5rem]";
+/**
+ * For a Telecaller a third pinned column, Call, sits at the far right (after
+ * Total), so Total and Bill move in by its width. Spelt out in full so
+ * Tailwind keeps the classes.
+ */
+const CALL_COL = "w-[6.5rem] min-w-[6.5rem]";
+const TOTAL_COL_BESIDE_CALL = "[--pin-offset:6.5rem]";
+const BILL_COL_BESIDE_CALL = "[--pin-offset:15rem]";
 
 export default function FieldSalesPage() {
   const perm = usePerm("field_sales");
   const rowLink = useRowLink();
+  const { admin } = useAuth();
+  /**
+   * A Telecaller works this list to ring buyers: no money figures in the cards
+   * above it, and a Call button at the end of each row.
+   */
+  const isTelecaller = admin?.role === "telecaller";
+  /** The sale whose call is being placed, and the call window once it is. */
+  const [callingId, setCallingId] = useState<string | null>(null);
+  const [activeCall, setActiveCall] = useState<TeleCall | null>(null);
+  const [callError, setCallError] = useState<string | null>(null);
+
+  /** Exotel rings the telecaller's phone, then the farmer (recorded); the call window follows it. */
+  const callBuyer = async (s: ProductSale) => {
+    const buyer = saleBuyer(s);
+    if (buyer.kind !== "farmer" || !buyer.id) return;
+    setCallingId(s._id);
+    setCallError(null);
+    try {
+      const { call } = await api.placeFarmerTeleCall(buyer.id);
+      setActiveCall(call);
+    } catch (e) {
+      setCallError(e instanceof Error ? e.message : "Could not place the call");
+    } finally {
+      setCallingId(null);
+    }
+  };
   const [sales, setSales] = useState<ProductSale[]>([]);
   /** The sale being corrected, if any. */
   const [editing, setEditing] = useState<ProductSale | null>(null);
@@ -394,11 +430,15 @@ export default function FieldSalesPage() {
         </div>
       </ScreenFilters>
 
-      {/* Totals for the current filter. */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {/* Totals for the current filter. No money figures for a Telecaller. */}
+      <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${isTelecaller ? "lg:grid-cols-4" : "lg:grid-cols-6"}`}>
         {[
-          { label: "Revenue", value: money(stats.revenue) },
-          { label: "Discounts given", value: money(stats.discounts) },
+          ...(isTelecaller
+            ? []
+            : [
+                { label: "Revenue", value: money(stats.revenue) },
+                { label: "Discounts given", value: money(stats.discounts) },
+              ]),
           { label: "Sales", value: String(rows.length) },
           { label: "Units given", value: String(stats.units) },
           { label: "Both photos", value: `${stats.complete}/${stats.lines}` },
@@ -419,6 +459,10 @@ export default function FieldSalesPage() {
           </div>
         ))}
       </div>
+
+      {callError && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{callError}</p>
+      )}
 
       {loading ? (
         <LoadingBlock />
@@ -451,8 +495,9 @@ export default function FieldSalesPage() {
                 <th>Payment</th>
                 <th>Photos</th>
                 <th className="num">Discount</th>
-                <th className={`pin-right pin-edge ${BILL_COL}`}>Bill</th>
-                <th className={`num pin-right ${TOTAL_COL}`}>Total</th>
+                <th className={`pin-right pin-edge ${isTelecaller ? BILL_COL_BESIDE_CALL : BILL_COL}`}>Bill</th>
+                <th className={`num pin-right ${TOTAL_COL} ${isTelecaller ? TOTAL_COL_BESIDE_CALL : ""}`}>Total</th>
+                {isTelecaller && <th className={`pin-right text-center ${CALL_COL}`}>Call</th>}
               </tr>
             </thead>
             <tbody>
@@ -514,7 +559,10 @@ export default function FieldSalesPage() {
                     </td>
                     <td className="num text-red-600">{off > 0 ? `− ${money(off)}` : <span className="text-zinc-400">—</span>}</td>
                     {/* The bill straight from the list; the row's click is not set off by it. */}
-                    <td onClick={(e) => e.stopPropagation()} className={`pin-right pin-edge whitespace-nowrap ${BILL_COL}`}>
+                    <td
+                      onClick={(e) => e.stopPropagation()}
+                      className={`pin-right pin-edge whitespace-nowrap ${isTelecaller ? BILL_COL_BESIDE_CALL : BILL_COL}`}
+                    >
                       <a
                         href={`${api.saleInvoicePdfUrl(s._id)}?view=1`}
                         target="_blank"
@@ -525,7 +573,29 @@ export default function FieldSalesPage() {
                         <Download size={13} /> Bill
                       </a>
                     </td>
-                    <td className={`num pin-right font-semibold text-brand-600 ${TOTAL_COL}`}>{money(s.total)}</td>
+                    <td className={`num pin-right font-semibold text-brand-600 ${TOTAL_COL} ${isTelecaller ? TOTAL_COL_BESIDE_CALL : ""}`}>
+                      {money(s.total)}
+                    </td>
+                    {isTelecaller && (
+                      // The row's click (open the sale) is not set off by the button.
+                      <td onClick={(e) => e.stopPropagation()} className={`pin-right text-center ${CALL_COL}`}>
+                        <button
+                          type="button"
+                          onClick={() => callBuyer(s)}
+                          disabled={callingId === s._id || buyer.kind !== "farmer" || !buyer.id}
+                          title={
+                            buyer.kind !== "farmer"
+                              ? "Calling an FPO from here is not set up yet"
+                              : !buyer.id
+                                ? "This farmer's record was deleted"
+                                : `Call ${buyer.name}`
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {callingId === s._id ? <Loader label="" size={14} /> : <Phone size={14} />} Call
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -544,6 +614,8 @@ export default function FieldSalesPage() {
           deleting={deletingId === open._id}
         />
       )}
+
+      {activeCall && <TeleCallDialog call={activeCall} onClose={() => setActiveCall(null)} />}
 
       {/* The corrected sale comes back from the server, so the row redraws with
           the figures the server computed - not with what the dialog guessed. */}

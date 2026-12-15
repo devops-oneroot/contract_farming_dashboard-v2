@@ -19,6 +19,7 @@ import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { FieldError } from "../components/field-error";
 import { useFieldErrors } from "../lib/use-field-errors";
+import { isMaskedPhone } from "../lib/phone";
 
 /** Red border on a field that has an error message under it. */
 const red = (on: unknown) => (on ? " border-red-500!" : "");
@@ -500,7 +501,7 @@ function FieldUserDialog({
         const u = await api.createFieldUser(body);
         onSaved(
           `${u.name} added as ${ROLE_INFO[u.role]?.label.toLowerCase() ?? u.role}. ${
-            password ? "They sign in to the app with the password you set." : `Their app password is Oneroot@${u.mobile}.`
+            password ? "They sign in to the app with the password you set." : `Their app password is Oneroot@${mobile.trim()}.` /* as typed: the reply's number may be masked */
           }`
         );
       }
@@ -558,6 +559,9 @@ function FieldUserDialog({
               <span className="mb-1 block text-zinc-500">Mobile number</span>
               <input
                 value={mobile}
+                // Masked ("+91 87*****635") for roles that may not see it: shown, not editable.
+                readOnly={isMaskedPhone(editing?.mobile)}
+                title={isMaskedPhone(editing?.mobile) ? "Only Super admin or Admin can see or change the mobile number" : undefined}
                 onChange={(e) => {
                   setMobile(asMobile(e.target.value));
                   clear("mobile");

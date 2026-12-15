@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AudioLines, Eye, EyeOff, Loader2, Maximize2, MapPin, RefreshCw, X } from "lucide-react";
 import { api, type LiveMap, type LiveMapSession, type SessionAudioSegment } from "../lib/api";
+import { telHref } from "../lib/phone";
 import dynamic from "next/dynamic";
 import { fmtDuration } from "../lib/duration";
 import { DAY_AUDIO_ENABLED } from "../lib/features";
@@ -104,7 +105,7 @@ const MAP_HTML = `<!DOCTYPE html><html><head>
     return '<div class="pop"><b>' + esc(s.user.name) + '</b> <span style="color:#71717a">' + esc(s.roleLabel) + '</span><br/>' +
       what + (c ? ' - ' + t(c[2]) : '') + '<br/>' +
       'Started ' + t(new Date(s.startAt).getTime()) + (s.endAt ? ' - ended ' + t(new Date(s.endAt).getTime()) : ' - ' + esc(s.statusLabel)) + '<br/>' +
-      s.distanceKm + ' km tracked' + (s.user.mobile ? '<br/><a href="tel:' + esc(s.user.mobile) + '">' + esc(s.user.mobile) + '</a>' : '') +
+      s.distanceKm + ' km tracked' + (s.user.mobile ? '<br/>' + (s.user.mobile.indexOf('*') < 0 ? '<a href="tel:' + esc(s.user.mobile) + '">' + esc(s.user.mobile) + '</a>' : esc(s.user.mobile)) : '') +
       (c ? '<br/><a href="https://www.google.com/maps?q=' + c[0] + ',' + c[1] + '" target="_blank" rel="noopener">Open in Google Maps</a>' : '') + '</div>';
   }
 
@@ -584,7 +585,7 @@ function dayParts(s: MapSession, actions: RowActions) {
         <div className="truncate pl-[18px] text-xs text-zinc-500">{ROLE[s.user.role] ?? s.user.role}</div>
         {s.user.mobile ? (
           <a
-            href={`tel:${s.user.mobile}`}
+            href={telHref(s.user.mobile)}
             onClick={(e) => e.stopPropagation()}
             className="block truncate pl-[18px] text-xs font-medium text-brand-600 hover:underline"
           >
@@ -742,7 +743,7 @@ function PeopleChips({
           >
             <span className={`truncate font-medium ${hide ? "" : "text-zinc-500"}`}>{u.name}</span>
             {u.mobile ? (
-              <a href={`tel:${u.mobile}`} className="shrink-0 font-medium text-brand-600 hover:underline">
+              <a href={telHref(u.mobile)} className="shrink-0 font-medium text-brand-600 hover:underline">
                 {u.mobile}
               </a>
             ) : null}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Ban, CalendarClock, CheckCircle2, Loader2, Phone, PhoneCall, Timer, User, X, type LucideIcon } from "lucide-react";
 import { api, type EnquiryStatus, type EnquiryStatusInput, type TeleCall } from "../lib/api";
+import { telHref } from "../lib/phone";
 
 /**
  * Where a farmer's enquiry stands: In progress (new) -> Follow-up (a date and
@@ -409,12 +410,15 @@ export function EnquiryFollowUpDialog({
           >
             {calling ? <Loader2 size={15} className="animate-spin" /> : <PhoneCall size={15} />} Call farmer
           </button>
-          <a
-            href={`tel:${item.toPhone}`}
-            className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3.5 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            <Phone size={15} /> Dial directly
-          </a>
+          {/* Only with the full number (Super admin / Admin); "Call farmer" works for everyone. */}
+          {telHref(item.toPhone) && (
+            <a
+              href={telHref(item.toPhone)}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3.5 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            >
+              <Phone size={15} /> Dial directly
+            </a>
+          )}
         </div>
         {callMsg && <p className={`text-sm ${callMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-600"}`}>{callMsg.text}</p>}
 

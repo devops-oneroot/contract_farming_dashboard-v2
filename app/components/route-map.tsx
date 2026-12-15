@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type NearbyResult, type RoadRoute, type TrackingSession, type TrackPoint } from "../lib/api";
+import { telHref } from "../lib/phone";
 import { MapPin as MapPinIcon, Phone, Users, X } from "lucide-react";
 import { useAccent } from "./theme-toggle";
 import { Select } from "./ui";
@@ -275,7 +276,8 @@ export function RouteMap({
       .bindTooltip(esc(f.name) + ' - ' + (approx ? '~' : '') + f.distanceKm + ' km' + (approx ? ' (village centre)' : ''))
       .bindPopup(
         '<div class="pop"><b>' + esc(f.name) + '</b><br/>' +
-          (f.mobile ? '<a href="tel:' + esc(f.mobile) + '">' + esc(f.mobile) + '</a><br/>' : '') +
+          // A masked number ("+91 87*****635") is shown, not dialled.
+          (f.mobile ? (f.mobile.indexOf('*') < 0 ? '<a href="tel:' + esc(f.mobile) + '">' + esc(f.mobile) + '</a>' : esc(f.mobile)) + '<br/>' : '') +
           esc([f.village, f.taluk].filter(Boolean).join(', ')) + '<br/>' +
           '<span style="color:#71717a">' + (approx ? 'about ' : '') + f.distanceKm + ' km away' +
           (f.fromGeofence ? ' - farm centre' : '') + '</span><br/>' +
@@ -844,7 +846,7 @@ export function MapPopup({
                             <div className="text-[11px] text-pink-600 dark:text-pink-400">Village centre - no farm location yet</div>
                           ) : null}
                           {f.mobile ? (
-                            <a href={`tel:${f.mobile}`} className="mt-0.5 inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
+                            <a href={telHref(f.mobile)} className="mt-0.5 inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
                               <Phone size={11} /> {f.mobile}
                             </a>
                           ) : null}

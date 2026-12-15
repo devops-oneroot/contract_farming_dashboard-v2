@@ -45,6 +45,7 @@ import { PhotoThumb } from "../../components/lightbox";
 import { LoadingBlock } from "../../components/loading";
 import { Select } from "../../components/ui";
 import { usePerm } from "../../lib/use-perm";
+import { isMaskedPhone, telHref } from "../../lib/phone";
 import { asDecimal, asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError, numberError } from "../../lib/validation";
 import { FieldError } from "../../components/field-error";
 import { useFieldErrors } from "../../lib/use-field-errors";
@@ -555,7 +556,7 @@ export default function FarmerDetailPage() {
             {/* Actions: the number lives on the Call button, not in a row of its own. */}
             <div className="relative mt-4 grid gap-2 sm:grid-cols-3">
               <a
-                href={`tel:${farmer.mobile}`}
+                href={telHref(farmer.mobile)}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm font-semibold text-brand-700 shadow-sm hover:bg-brand-50"
               >
                 <Phone size={15} /> <span className="tabular-nums">{farmer.mobile}</span>
@@ -622,7 +623,7 @@ export default function FarmerDetailPage() {
                   </div>
                   <div className="min-w-0">
                     <div className="truncate font-semibold">{farmer.agronomist.name}</div>
-                    <a href={`tel:${farmer.agronomist.mobile}`} className="text-sm tabular-nums text-zinc-500 hover:text-brand-600">
+                    <a href={telHref(farmer.agronomist.mobile)} className="text-sm tabular-nums text-zinc-500 hover:text-brand-600">
                       {farmer.agronomist.mobile}
                     </a>
                   </div>
@@ -1282,6 +1283,9 @@ export default function FarmerDetailPage() {
                 <label className="mb-1 block text-sm text-zinc-500">Mobile number</label>
                 <input
                   value={editForm.mobile}
+                  // Masked ("+91 87*****635") for roles that may not see it: shown, not editable.
+                  readOnly={isMaskedPhone(farmer?.mobile)}
+                  title={isMaskedPhone(farmer?.mobile) ? "Only Super admin or Admin can see or change the mobile number" : undefined}
                   onChange={(e) => {
                     setEditForm((f) => ({ ...f, mobile: asMobile(e.target.value) }));
                     clear("mobile");

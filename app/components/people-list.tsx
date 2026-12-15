@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRowLink } from "./row-link";
 import { rememberListUrl } from "../lib/list-memory";
+import { telHref } from "../lib/phone";
 import { FollowUpDialog } from "./follow-up-dialog";
 import { PhotoLightbox } from "./photo-lightbox";
 import { Search, ArrowRight, Plus, X, CalendarClock, MapPin } from "lucide-react";
@@ -784,7 +785,7 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                               right before somebody rings them. */}
                           {p.fpo.mobile ? (
                             <a
-                              href={`tel:${p.fpo.mobile}`}
+                              href={telHref(p.fpo.mobile)}
                               className="text-xs text-zinc-500 hover:text-brand-600"
                             >
                               {p.fpo.mobile}

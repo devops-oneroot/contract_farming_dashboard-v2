@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { api, Fpo, Person } from "../lib/api";
+import { telHref } from "../lib/phone";
 import { PhotoThumb } from "../components/lightbox";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
@@ -388,7 +389,7 @@ export default function FposPage() {
                                   here is almost always to ring them. */}
                               {m.mobile ? (
                                 <a
-                                  href={`tel:${m.mobile}`}
+                                  href={telHref(m.mobile)}
                                   className="block text-xs text-zinc-500 hover:text-brand-600"
                                 >
                                   {m.mobile}

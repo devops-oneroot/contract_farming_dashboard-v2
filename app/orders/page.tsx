@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { Phone, User } from "lucide-react";
 import { api, Order, OrderStatus } from "../lib/api";
+import { telHref } from "../lib/phone";
 import { LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { inDateRange, ScreenFilters } from "../components/date-range-filter";
@@ -118,7 +119,7 @@ export default function OrdersPage() {
                     <span className="truncate">{o.farmerName || "Unknown farmer"}</span>
                   </div>
                   <a
-                    href={`tel:${o.farmerMobile}`}
+                    href={telHref(o.farmerMobile)}
                     className="mt-0.5 flex items-center gap-2 text-sm text-zinc-500 hover:text-brand-600"
                   >
                     <Phone size={14} /> {o.farmerMobile || "—"}

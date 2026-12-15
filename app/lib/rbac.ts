@@ -6,35 +6,42 @@ import type { Admin, AdminRole, PermAction, RoleColor } from "./api";
  * role may open; the menu, the home page and every page check against them.
  * The server enforces the same list - hiding things here is for tidiness.
  */
-export const MODULE_INFO: Record<string, { label: string; hrefs: string[] }> = {
-  dashboard: { label: "Dashboard", hrefs: ["/"] },
-  analysis: { label: "Sales Analysis", hrefs: ["/analysis"] },
-  land: { label: "Land Under Cultivation", hrefs: ["/land"] },
-  // Satellite reads the same farmer data, so it opens for whoever may see farmers.
-  farmers: { label: "Farmers", hrefs: ["/farmers", "/satellite"] },
-  fpos: { label: "FPOs", hrefs: ["/fpos"] },
-  agronomists: { label: "Agronomists", hrefs: ["/agronomists"] },
-  crops: { label: "Crops", hrefs: ["/crops"] },
-  products: { label: "Products", hrefs: ["/products"] },
-  orders: { label: "Orders", hrefs: ["/orders"] },
-  field_sales: { label: "Field Sales", hrefs: ["/field-sales"] },
-  stock: { label: "Stock", hrefs: ["/stock"] },
-  calls: { label: "Calls", hrefs: ["/calls"] },
-  visits: { label: "Farm Visits", hrefs: ["/visits"] },
-  tracking: { label: "Tracking", hrefs: ["/tracking"] },
-  disease_reports: { label: "Disease Reports", hrefs: ["/disease-reports"] },
-  daily_reports: { label: "Daily Reports", hrefs: ["/reports"] },
-  users: { label: "Users", hrefs: ["/account", "/settings"] },
-  roles: { label: "Roles & Access", hrefs: ["/roles"] },
-  leads: { label: "Leads", hrefs: ["/leads"] },
-  feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"] },
-  // Meetup Farmers places the same calls, so it goes with Telecalling Calls.
-  telecalls: { label: "Telecalling Calls", hrefs: ["/tele-calls", "/meetup-farmers"] },
-  field_users: { label: "App Users", hrefs: ["/field-users"] },
-  jobs: { label: "Jobs (website)", hrefs: ["/jobs"] },
-  recordings: { label: "Recordings", hrefs: ["/recordings"] },
-  enquiries: { label: "Enquiries", hrefs: ["/enquiries"] },
-  farmer_meetups: { label: "Farmer Meetup", hrefs: ["/farmer-meetups"] },
+/**
+ * One module per left-menu item, in the menu's order, so each is granted on
+ * its own. `group` is the menu section, shown on the Roles page.
+ */
+export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group: string }> = {
+  dashboard: { label: "Dashboard", hrefs: ["/"], group: "Dashboard" },
+  leads: { label: "Leads", hrefs: ["/leads"], group: "Telecalling" },
+  feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"], group: "Telecalling" },
+  telecalls: { label: "Calls (Telecalling)", hrefs: ["/tele-calls"], group: "Telecalling" },
+  meetup_farmers: { label: "Meetup Farmers", hrefs: ["/meetup-farmers"], group: "Telecalling" },
+  enquiries: { label: "Enquiries", hrefs: ["/enquiries"], group: "Telecalling" },
+  farmers: { label: "Farmers", hrefs: ["/farmers"], group: "People" },
+  fpos: { label: "FPOs", hrefs: ["/fpos"], group: "People" },
+  agronomists: { label: "Agronomists", hrefs: ["/agronomists"], group: "People" },
+  land: { label: "Land Under Cultivation", hrefs: ["/land"], group: "People" },
+  crops: { label: "Crops", hrefs: ["/crops"], group: "Inventory" },
+  products: { label: "Products", hrefs: ["/products"], group: "Inventory" },
+  field_sales: { label: "Field Sales", hrefs: ["/field-sales"], group: "Sales & Stock" },
+  stock: { label: "Stock", hrefs: ["/stock"], group: "Sales & Stock" },
+  analysis: { label: "Sales Analysis", hrefs: ["/analysis"], group: "Sales & Stock" },
+  calls: { label: "Calls (Field)", hrefs: ["/calls"], group: "Field Operations" },
+  visits: { label: "Farm Visits", hrefs: ["/visits"], group: "Field Operations" },
+  tracking: { label: "Tracking", hrefs: ["/tracking"], group: "Field Operations" },
+  crop_growth: { label: "Crop Growth", hrefs: ["/satellite"], group: "Field Operations" },
+  disease_reports: { label: "Disease Reports", hrefs: ["/disease-reports"], group: "Field Operations" },
+  daily_reports: { label: "Daily Reports", hrefs: ["/reports"], group: "Field Operations" },
+  recordings: { label: "Recordings", hrefs: ["/recordings"], group: "Field Operations" },
+  field_users: { label: "App Users", hrefs: ["/field-users"], group: "Field Operations" },
+  users: { label: "Users", hrefs: ["/account"], group: "Others" },
+  // Before Daily report: the old /settings/roles link belongs to Roles.
+  roles: { label: "Roles & Access", hrefs: ["/roles", "/settings/roles"], group: "Others" },
+  whatsapp_report: { label: "Daily report (WhatsApp)", hrefs: ["/settings"], group: "Others" },
+  jobs: { label: "OneRoot Website Jobs", hrefs: ["/jobs"], group: "Others" },
+  farmer_meetups: { label: "Farmer Meetup", hrefs: ["/farmer-meetups"], group: "Others" },
+  // Not in the menu: a farmer's orders.
+  orders: { label: "Orders", hrefs: ["/orders"], group: "Not in the menu" },
 };
 
 /** The built-in roles' names - used only until the role list (with any renames) has loaded. */

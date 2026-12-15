@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -397,11 +397,25 @@ function RoleAccessDialog({
               </tr>
             </thead>
             <tbody>
-              {config.modules.map((m) => {
+              {config.modules.map((m, i) => {
                 const have = locked ? offered(m) : (draft[m] ?? []);
                 const full = offered(m).every((a) => have.includes(a));
+                // The left menu's section, above its first item - one row per menu item.
+                const group = MODULE_INFO[m]?.group;
+                const newGroup = !!group && group !== MODULE_INFO[config.modules[i - 1]]?.group;
                 return (
-                  <tr key={m} className={have.includes("view") ? "" : "opacity-70"}>
+                  <Fragment key={m}>
+                  {newGroup && (
+                    <tr>
+                      <td
+                        colSpan={ACTIONS.length + 2}
+                        className="bg-zinc-50 !py-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-zinc-900/60"
+                      >
+                        {group}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className={have.includes("view") ? "" : "opacity-70"}>
                     <td>
                       <div className="font-medium">{MODULE_INFO[m]?.label ?? m}</div>
                       {offered(m).length === 1 && <div className="text-[11px] text-zinc-400">View only module</div>}
@@ -453,6 +467,7 @@ function RoleAccessDialog({
                       </button>
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>

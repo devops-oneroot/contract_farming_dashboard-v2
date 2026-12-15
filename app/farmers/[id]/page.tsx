@@ -240,6 +240,7 @@ function EmptyState({ icon: Icon, children }: { icon: LucideIcon; children: Reac
 export default function FarmerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const perm = usePerm("farmers");
+  const cropGrowth = usePerm("crop_growth");
   const rowLink = useRowLink();
 
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -575,12 +576,15 @@ export default function FarmerDetailPage() {
                   <Navigation size={15} /> No location
                 </span>
               )}
-              <Link
-                href={`/satellite?farmer=${id}`}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-3 py-2.5 text-sm font-semibold shadow-sm ring-1 ring-white/20 hover:brightness-110"
-              >
-                <Satellite size={15} /> Crop growth
-              </Link>
+              {/* Crop Growth is granted on its own (Roles & Access). */}
+              {cropGrowth.view && (
+                <Link
+                  href={`/satellite?farmer=${id}`}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-3 py-2.5 text-sm font-semibold shadow-sm ring-1 ring-white/20 hover:brightness-110"
+                >
+                  <Satellite size={15} /> Crop growth
+                </Link>
+              )}
             </div>
           </div>
 

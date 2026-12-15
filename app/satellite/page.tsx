@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, UserRound } from "lucide-react";
 import { api, type Person } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { can } from "../lib/rbac";
 // PAUSED: the dashboard's own view - growth curve and image strip (components/crop-pulse.tsx).
 // import { CropPulse } from "../components/crop-pulse";
 import { SatelliteTab } from "./tab/SatelliteTab";
@@ -44,6 +46,7 @@ function SatellitePage() {
   const params = useSearchParams();
   const router = useRouter();
   // const perm = usePerm("farmers"); // PAUSED with CropPulse
+  const { admin } = useAuth();
   const farmerId = params.get("farmer");
   const [farmers, setFarmers] = useState<Person[] | null>(null);
   /** The farmer from the address when the list does not hold them (e.g. trashed). */
@@ -132,7 +135,8 @@ function SatellitePage() {
           <span className="filter-label invisible" aria-hidden>
             Profile
           </span>
-          {farmerId ? (
+          {/* Crop Growth has its own access: the profile link only for roles that may open Farmers. */}
+          {farmerId && can(admin, "farmers") ? (
             <Link href={`/farmers/${farmerId}`} className={`${DOWNLOAD_BTN} group`} title="Open this farmer's page">
               <UserRound size={14} className="text-brand-600" /> Farmer profile
               <ArrowUpRight size={14} className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />

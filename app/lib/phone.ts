@@ -1,14 +1,18 @@
+import type { Admin } from "./api";
+import { canDo } from "./rbac";
+
 /**
- * Phone numbers on the dashboard. Only Super admin and Admin see them in full;
- * the server sends every other role "+91 87*****635" in place of each number
- * (backend src/middleware/maskPhones.js), so the real one never reaches them.
+ * Phone numbers on the dashboard. A role sees them in full when it has "Phone
+ * numbers" on Roles & Access (the Super admin always does); the server sends
+ * every other role "+91 87*****635" in place of each number (backend
+ * src/middleware/maskPhones.js), so the real one never reaches them.
  */
 
-/** Dashboard roles that see full phone numbers. */
-export const PHONE_ROLES = new Set(["super_admin", "admin"]);
+/** Whether this account sees full numbers. */
+export const canSeePhone = (admin: Admin | null | undefined) => canDo(admin, "phone_numbers", "view");
 
-/** Whether this role sees full numbers. */
-export const canSeePhone = (role?: string | null) => PHONE_ROLES.has(role ?? "");
+/** Why a masked mobile field cannot be changed, for its tooltip. */
+export const MASKED_FIELD_HINT = "Your role can't see or change mobile numbers (Phone numbers on Roles & Access)";
 
 /** A number the server masked ("+91 87*****635"). */
 export const isMaskedPhone = (p?: string | null) => !!p && p.includes("*");

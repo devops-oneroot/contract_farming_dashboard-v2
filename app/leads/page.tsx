@@ -40,8 +40,8 @@ export default function LeadsPage() {
   const [calling, setCalling] = useState<string | null>(null);
   const [active, setActive] = useState<TeleCall | null>(null);
   const { admin } = useAuth();
-  // Super admin / Admin get full numbers; the server masks them for everyone else.
-  const fullPhones = canSeePhone(admin?.role);
+  // Roles with Phone numbers access get full numbers; the server masks them for everyone else.
+  const fullPhones = canSeePhone(admin);
 
   // Debounced: searching happens on the server, so not one request per keystroke.
   useEffect(() => {

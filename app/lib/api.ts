@@ -225,7 +225,7 @@ export type Lead = {
   /** Who to call (from cf_lead_contacts); blank until a contact is matched. */
   name?: string;
   phone?: string;
-  /** True when the server sent the number masked (every role but Super admin / Admin). */
+  /** True when the server sent the number masked (roles without Phone numbers access). */
   phoneMasked?: boolean;
   /** False for a lead without a number, or with mock (test) data. */
   callable?: boolean;

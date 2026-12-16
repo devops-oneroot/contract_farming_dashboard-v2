@@ -19,7 +19,7 @@ import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { FieldError } from "../components/field-error";
 import { useFieldErrors } from "../lib/use-field-errors";
-import { isMaskedPhone } from "../lib/phone";
+import { isMaskedPhone, MASKED_FIELD_HINT } from "../lib/phone";
 
 /** Red border on a field that has an error message under it. */
 const red = (on: unknown) => (on ? " border-red-500!" : "");
@@ -561,7 +561,7 @@ function FieldUserDialog({
                 value={mobile}
                 // Masked ("+91 87*****635") for roles that may not see it: shown, not editable.
                 readOnly={isMaskedPhone(editing?.mobile)}
-                title={isMaskedPhone(editing?.mobile) ? "Only Super admin or Admin can see or change the mobile number" : undefined}
+                title={isMaskedPhone(editing?.mobile) ? MASKED_FIELD_HINT : undefined}
                 onChange={(e) => {
                   setMobile(asMobile(e.target.value));
                   clear("mobile");

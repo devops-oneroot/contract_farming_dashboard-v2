@@ -10,7 +10,7 @@ import type { Admin, AdminRole, PermAction, RoleColor } from "./api";
  * One module per left-menu item, in the menu's order, so each is granted on
  * its own. `group` is the menu section, shown on the Roles page.
  */
-export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group: string }> = {
+export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group: string; hint?: string }> = {
   dashboard: { label: "Dashboard", hrefs: ["/"], group: "Dashboard" },
   leads: { label: "Leads", hrefs: ["/leads"], group: "Telecalling" },
   feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"], group: "Telecalling" },
@@ -42,6 +42,13 @@ export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group
   farmer_meetups: { label: "Farmer Meetup", hrefs: ["/farmer-meetups"], group: "Others" },
   // Not in the menu: a farmer's orders.
   orders: { label: "Orders", hrefs: ["/orders"], group: "Not in the menu" },
+  // Not a page: whether this role sees full phone numbers on every screen.
+  phone_numbers: {
+    label: "Phone numbers",
+    hrefs: [],
+    group: "Privacy",
+    hint: "View = full numbers everywhere · off = hidden as +91 87*****635",
+  },
 };
 
 /** The built-in roles' names - used only until the role list (with any renames) has loaded. */
@@ -146,6 +153,7 @@ export function canPath(admin: Admin | null | undefined, pathname: string) {
 
 /** The first page this account may open - where to send them when a page is off limits. */
 export function homeFor(admin: Admin | null | undefined) {
-  const first = Object.entries(MODULE_INFO).find(([key]) => can(admin, key));
+  // A setting with no page (Phone numbers) is never somewhere to land.
+  const first = Object.entries(MODULE_INFO).find(([key, m]) => m.hrefs.length > 0 && can(admin, key));
   return first ? first[1].hrefs[0] : null;
 }

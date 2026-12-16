@@ -45,7 +45,7 @@ import { PhotoThumb } from "../../components/lightbox";
 import { LoadingBlock } from "../../components/loading";
 import { Select } from "../../components/ui";
 import { usePerm } from "../../lib/use-perm";
-import { isMaskedPhone, telHref } from "../../lib/phone";
+import { isMaskedPhone, MASKED_FIELD_HINT, telHref } from "../../lib/phone";
 import { asDecimal, asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError, numberError } from "../../lib/validation";
 import { FieldError } from "../../components/field-error";
 import { useFieldErrors } from "../../lib/use-field-errors";
@@ -1289,7 +1289,7 @@ export default function FarmerDetailPage() {
                   value={editForm.mobile}
                   // Masked ("+91 87*****635") for roles that may not see it: shown, not editable.
                   readOnly={isMaskedPhone(farmer?.mobile)}
-                  title={isMaskedPhone(farmer?.mobile) ? "Only Super admin or Admin can see or change the mobile number" : undefined}
+                  title={isMaskedPhone(farmer?.mobile) ? MASKED_FIELD_HINT : undefined}
                   onChange={(e) => {
                     setEditForm((f) => ({ ...f, mobile: asMobile(e.target.value) }));
                     clear("mobile");

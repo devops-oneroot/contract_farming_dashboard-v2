@@ -410,7 +410,7 @@ export function EnquiryFollowUpDialog({
           >
             {calling ? <Loader2 size={15} className="animate-spin" /> : <PhoneCall size={15} />} Call farmer
           </button>
-          {/* Only with the full number (Super admin / Admin); "Call farmer" works for everyone. */}
+          {/* Only with the full number (Phone numbers access); "Call farmer" works for everyone. */}
           {telHref(item.toPhone) && (
             <a
               href={telHref(item.toPhone)}

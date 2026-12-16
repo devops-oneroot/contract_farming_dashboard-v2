@@ -418,7 +418,11 @@ function RoleAccessDialog({
                   <tr className={have.includes("view") ? "" : "opacity-70"}>
                     <td>
                       <div className="font-medium">{MODULE_INFO[m]?.label ?? m}</div>
-                      {offered(m).length === 1 && <div className="text-[11px] text-zinc-400">View only module</div>}
+                      {MODULE_INFO[m]?.hint ? (
+                        <div className="text-[11px] text-zinc-400">{MODULE_INFO[m].hint}</div>
+                      ) : (
+                        offered(m).length === 1 && <div className="text-[11px] text-zinc-400">View only module</div>
+                      )}
                     </td>
                     {ACTIONS.map((a) => {
                       if (!offered(m).includes(a.key)) {

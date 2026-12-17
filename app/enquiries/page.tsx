@@ -16,7 +16,7 @@ import {
 } from "../lib/api";
 import { EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import { EnquiryCallDialog, lastCallFrom } from "../components/enquiry-call";
-import { fmtDuration, fmtWhen as fmtCallWhen } from "../components/tele-call";
+import { fmtDuration, fmtWhen as fmtCallWhen, LastCalledBy } from "../components/tele-call";
 import { useRowLink } from "../components/row-link";
 import { useAuth } from "../lib/auth";
 import { canDo } from "../lib/rbac";
@@ -1119,6 +1119,9 @@ export default function EnquiriesPage() {
                           {r.lastCall.hasRecording ? "Recording" : CALL_LABEL[r.lastCall.status] ?? "Calls"}
                           {(r.callCount ?? 0) > 1 ? ` (${r.callCount})` : ""}
                         </button>
+                      ) : null}
+                      {r.lastCall ? (
+                        <LastCalledBy call={r.lastCall} />
                       ) : (
                         <div className="mt-0.5 text-[11px] text-zinc-400">Not called yet</div>
                       )}

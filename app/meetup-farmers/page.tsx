@@ -8,7 +8,7 @@ import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
-import { TeleCallDialog, OutcomePill, fmtWhen } from "../components/tele-call";
+import { TeleCallDialog, OutcomePill, LastCalledBy, fmtWhen } from "../components/tele-call";
 import { TouchPoints } from "../components/touch-points";
 
 const PAGE_SIZE = 20;
@@ -200,15 +200,14 @@ export default function MeetupFarmersPage() {
                     <div className="font-medium">{f.name}</div>
                     <div className="text-xs tabular-nums text-zinc-500">{f.mobile}</div>
                     {f.lastCall && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                        Last call {fmtWhen(f.lastCall.at)}
+                      <LastCalledBy call={f.lastCall}>
                         <OutcomePill outcome={f.lastCall.outcome} />
                         {f.lastCall.outcome === "follow_up" && f.lastCall.followUpAt && (
                           <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
                             <CalendarClock size={11} /> {fmtWhen(f.lastCall.followUpAt)}
                           </span>
                         )}
-                      </div>
+                      </LastCalledBy>
                     )}
                   </td>
                   <td>{f.village || "-"}</td>

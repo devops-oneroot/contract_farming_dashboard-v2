@@ -10,7 +10,7 @@ import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
-import { TeleCallDialog, OutcomePill, fmtWhen } from "../components/tele-call";
+import { TeleCallDialog, OutcomePill, LastCalledBy } from "../components/tele-call";
 
 const PAGE_SIZE = 20;
 
@@ -242,10 +242,9 @@ export default function LeadsPage() {
                       {!l.phone ? "No phone" : <span className="tabular-nums">{l.phone}</span>}
                     </div>
                     {l.lastCall && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                        Last call {fmtWhen(l.lastCall.at)}
-                        <OutcomePill outcome={l.lastCall.outcome} />
-                      </div>
+                      <LastCalledBy call={l.lastCall}>
+                        <OutcomePill outcome={l.lastCall.outcome ?? null} />
+                      </LastCalledBy>
                     )}
                   </td>
                   <td>{l.district || "-"}</td>

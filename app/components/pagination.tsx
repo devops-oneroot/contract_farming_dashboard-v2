@@ -39,15 +39,17 @@ export function Pagination({
   const btn =
     "rounded-lg border border-zinc-300 p-1.5 hover:bg-zinc-100 disabled:opacity-40 disabled:hover:bg-transparent dark:border-zinc-700 dark:hover:bg-zinc-900";
   return (
+    // The count on the left and previous / page / next in the middle of the
+    // bar, on every screen. On a phone both are centred, one above the other.
     <nav
       aria-label="Pagination"
-      className={`flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-500 ${className}`}
+      className={`flex flex-col items-center gap-2 text-sm text-zinc-500 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3 ${className}`}
     >
-      <span>
+      <span className="text-center sm:justify-self-start sm:text-left">
         {total === 0 ? `No ${noun}` : `Showing ${first} to ${last} of ${total} ${noun}`}
         {note}
       </span>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 sm:justify-self-center">
         <button type="button" onClick={() => onPage(Math.max(1, page - 1))} disabled={page <= 1} className={btn} aria-label="Previous page">
           <ChevronLeft size={16} />
         </button>

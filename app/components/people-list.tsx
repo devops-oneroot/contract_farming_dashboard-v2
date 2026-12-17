@@ -9,11 +9,10 @@ import { telHref } from "../lib/phone";
 import { FollowUpDialog } from "./follow-up-dialog";
 import { PhotoLightbox } from "./photo-lightbox";
 import { Search, ArrowRight, Plus, X, CalendarClock, MapPin } from "lucide-react";
-import { api, CatalogCrop, missingDetails, Person, Region } from "../lib/api";
+import { api, missingDetails, Person, Region } from "../lib/api";
 import { AcresCovered } from "./acres-covered";
 import { RegionsDialog } from "./regions-dialog";
 import { AudioPlayer } from "./audio-player";
-import { EMPTY_LOCATION, FarmLocation, FarmLocationPicker } from "./farm-location-picker";
 import { AgronomistMultiSelect } from "./agronomist-multi-select";
 import { ExcelExport, type ExportColumn } from "./excel-export";
 import { Select } from "./ui";
@@ -23,12 +22,9 @@ import { Pagination } from "./pagination";
 import { usePerm } from "../lib/use-perm";
 import { useDateRange } from "../lib/date-range";
 import { DopList, dopText } from "./dop-list";
-import { FieldError } from "./field-error";
-import { useFieldErrors } from "../lib/use-field-errors";
-
-/** Red border on a field that has an error message under it. */
-const red = (on: unknown) => (on ? " border-red-500!" : "");
-import { asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError } from "../lib/validation";
+import { AddFarmerDialog } from "./add-farmer-dialog";
+import { LastCalledBy } from "./tele-call";
+import { LIMITS } from "../lib/validation";
 
 const when = (s?: string | null) => (s ? new Date(s) : null);
 
@@ -104,33 +100,6 @@ function fmtDate(s: string) {
     month: "short",
     year: "numeric",
   });
-}
-
-/** Every control in the Add-farmer dialog, so none can drift from the others. */
-const FIELD =
-  "w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700";
-
-/** A labelled cell of the form grid, with an optional note under the control. */
-function Field({
-  label,
-  required,
-  hint,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label className="mb-1 block text-sm text-zinc-500">
-        {label} {required ? <span className="text-red-600">*</span> : null}
-      </label>
-      {children}
-      {hint ? <p className="mt-1 text-xs text-zinc-500">{hint}</p> : null}
-    </div>
-  );
 }
 
 export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
@@ -215,30 +184,9 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
     setPage(1);
   }
 
-  // "Add farmer" form (farmers only).
+  // "Add farmer" popup (farmers only) - see add-farmer-dialog.tsx.
   const [adding, setAdding] = useState(false);
   const [agronomists, setAgronomists] = useState<Person[]>([]);
-  const [catalog, setCatalog] = useState<CatalogCrop[]>([]);
-  const [mobileBlurred, setMobileBlurred] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    mobile: "",
-    agronomistId: "",
-    // The day we want the assigned agronomist to visit — yyyy-mm-dd, straight
-    // from <input type="date">. Not the same as `dop`, which is the crop's
-    // planting date.
-    visitDate: "",
-    crop: "",
-    variety: "",
-    /** Matches the crop schema's default, which treats anything else as contract. */
-    farmingType: "contract",
-    dop: "",
-  });
-  /** Where the farm is - State > District > Taluk > Village, picked not typed. */
-  const [location, setLocation] = useState<FarmLocation>(EMPTY_LOCATION);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const { errors, check, clear, set, setErrors } = useFieldErrors<"name" | "mobile" | "dop">();
 
   /**
    * One page from the server, filters and search included.
@@ -384,71 +332,9 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
   useEffect(() => {
     // The agronomist list feeds both the filter and the Add-farmer dropdown.
     api.listAgronomists().then(setAgronomists).catch(() => {});
-    if (role === "farmer") api.listCropCatalog().then(setCatalog).catch(() => {});
   }, [role]);
 
-  const openAdd = () => {
-    setForm({
-      name: "",
-      mobile: "",
-      agronomistId: "",
-      visitDate: "",
-      crop: "",
-      variety: "",
-      farmingType: "contract",
-      dop: "",
-    });
-    setLocation(EMPTY_LOCATION);
-    setFormError(null);
-    setErrors({});
-    setMobileBlurred(false);
-    setAdding(true);
-  };
-
-  // Varieties offered depend on which catalog crop is picked.
-  const varieties = catalog.find((c) => c.name === form.crop)?.varieties ?? [];
-
-  const submitAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const ok = check({
-      name: nameError(form.name, { label: "farmer's name" }),
-      mobile: mobileError(form.mobile),
-      // A crop needs its planting date - the server refuses one without.
-      dop: form.crop && !form.dop && `Please enter the date of planting (D.O.P) for ${form.crop}.`,
-    });
-    if (!ok) return;
-    setSaving(true);
-    setFormError(null);
-    try {
-      await api.createFarmer({
-        name: form.name.trim(),
-        mobile: form.mobile,
-        agronomistId: form.agronomistId || null,
-        // Meaningless without someone to do the visiting, so it only goes up
-        // when an agronomist was actually picked.
-        visitDate: (form.agronomistId && form.visitDate) || null,
-        crop: form.crop || undefined,
-        variety: form.variety || undefined,
-        farmingType: form.farmingType,
-        dop: form.dop || null,
-        // Only once something below state is chosen: a state on its own - and
-        // it is filled in for you when there is only one - says nothing about
-        // where the farm is.
-        farmAddress:
-          location.district || location.taluk || location.village ? location : undefined,
-      });
-      setAdding(false);
-      await load();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not add farmer";
-      // A reply about the number (already registered…) goes under the number.
-      if (/mobile|number|registered/i.test(msg)) set("mobile", msg);
-      else setFormError(msg);
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  const openAdd = () => setAdding(true);
 
   // The server decides what a page holds; these only place it in the whole.
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -737,7 +623,11 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                       )}
                     </td>
                   )}
-                  <td className="font-medium">{p.name}</td>
+                  <td className="font-medium">
+                    {p.name}
+                    {/* The latest call to them by any telecaller: Called by / date and time. */}
+                    {p.lastCall ? <LastCalledBy call={p.lastCall} /> : null}
+                  </td>
                   {showCounts && (
                     <td>
                       <RoleBadge role={p.role} />
@@ -1050,221 +940,13 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
 
       {/* Add farmer */}
       {adding && (
-        <div className="modal-backdrop">
-          <form
-            onSubmit={submitAdd}
-            className="modal-panel border border-zinc-200 p-4 sm:max-w-3xl sm:p-6 dark:border-zinc-800"
-          >
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Add farmer</h2>
-              <button
-                type="button"
-                onClick={() => setAdding(false)}
-                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Two columns. The form is short fields — a name, a number, a
-                date — and one per row made a tall dialog out of very little,
-                with the crop half of it pushed below the fold. */}
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-              <Field label="Name" required>
-                <input
-                  value={form.name}
-                  onChange={(e) => {
-                    setForm((f) => ({ ...f, name: asName(e.target.value) }));
-                    clear("name");
-                  }}
-                  maxLength={LIMITS.name}
-                  autoFocus
-                  placeholder="Farmer's full name"
-                  aria-invalid={!!errors.name}
-                  className={FIELD + red(errors.name)}
-                />
-                <FieldError message={errors.name} />
-              </Field>
-
-              <Field label="Mobile number" required>
-                <input
-                  value={form.mobile}
-                  onChange={(e) => {
-                    setForm((f) => ({ ...f, mobile: asMobile(e.target.value) }));
-                    clear("mobile");
-                  }}
-                  onBlur={() => setMobileBlurred(true)}
-                  maxLength={MOBILE_DIGITS}
-                  inputMode="numeric"
-                  placeholder="10-digit number"
-                  aria-invalid={!!errors.mobile}
-                  className={FIELD + red(errors.mobile || mobileHint(form.mobile, mobileBlurred))}
-                />
-                <FieldError message={errors.mobile ?? mobileHint(form.mobile, mobileBlurred)} />
-              </Field>
-
-              <Field label="Assign agronomist">
-                <Select
-                  value={form.agronomistId}
-                  onChange={(e) => setForm((f) => ({ ...f, agronomistId: e.target.value }))}
-                  className={FIELD}
-                >
-                  <option value="">— Unassigned —</option>
-                  {agronomists.map((a) => (
-                    <option key={a._id} value={a._id}>
-                      {a.name} ({a.mobile})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-
-              {/*
-                Only offered once an agronomist is picked — a visit day with
-                nobody to do the visiting is not a thing we can ask for, and the
-                submit handler drops it in that case anyway.
-              */}
-              {form.agronomistId ? (
-                <Field label="Visit by" hint="Shows against them in the app under Farm Visits.">
-                  <input
-                    type="date"
-                    value={form.visitDate}
-                    onChange={(e) => setForm((f) => ({ ...f, visitDate: e.target.value }))}
-                    className={FIELD}
-                  />
-                </Field>
-              ) : (
-                <div className="hidden sm:block" />
-              )}
-            </div>
-
-            <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-              <p className="text-sm font-medium">Farm location (optional)</p>
-              <p className="mb-3 text-xs text-zinc-500">
-                Every district, taluk and village in the state, spelled the way the app names a farm
-                from its boundary. When the boundary is drawn, its village, taluk and district
-                replace this.
-              </p>
-              <FarmLocationPicker value={location} onChange={setLocation} />
-            </div>
-
-            <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-              <p className="mb-3 text-sm font-medium">First crop (optional)</p>
-
-              <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-                <Field label="Crop">
-                  <Select
-                    value={form.crop}
-                    onChange={(e) =>
-                      // Varieties belong to a crop, so clear the old one on change.
-                      setForm((f) => ({ ...f, crop: e.target.value, variety: "" }))
-                    }
-                    className={FIELD}
-                  >
-                    <option value="">— No crop yet —</option>
-                    {catalog.map((c) => (
-                      <option key={c._id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-
-                {form.crop ? (
-                  <>
-                    {/* Asked before variety and planting date, because it
-                        decides what those mean: a contract crop is worked to a
-                        Package of Practices counted from the D.O.P, a regular
-                        one is not. */}
-                    <Field label="Farming type">
-                      <Select
-                        value={form.farmingType}
-                        onChange={(e) => setForm((f) => ({ ...f, farmingType: e.target.value }))}
-                        className={FIELD}
-                      >
-                        <option value="contract">Contract farming</option>
-                        <option value="regular">Regular farming</option>
-                      </Select>
-                    </Field>
-
-                    <Field label="Variety">
-                      {varieties.length > 0 ? (
-                        <Select
-                          value={form.variety}
-                          onChange={(e) => setForm((f) => ({ ...f, variety: e.target.value }))}
-                          className={FIELD}
-                        >
-                          <option value="">— Any —</option>
-                          {varieties.map((v) => (
-                            <option key={v} value={v}>
-                              {v}
-                            </option>
-                          ))}
-                        </Select>
-                      ) : (
-                        <input
-                          value={form.variety}
-                          onChange={(e) => setForm((f) => ({ ...f, variety: asShortText(e.target.value) }))}
-                          maxLength={LIMITS.shortText}
-                          placeholder="Variety name"
-                          className={FIELD}
-                        />
-                      )}
-                    </Field>
-
-                    {/* Mandatory for both farming types, as in the app and on
-                        the server: a contract crop's schedule counts from it,
-                        and a regular crop's planting date is tracked too. */}
-                    <Field
-                      label="Date of planting (D.O.P) *"
-                      hint={
-                        form.farmingType === "contract"
-                          ? "Required. The Package of Practices schedule is counted from this date."
-                          : "Required. When the crop was actually sown."
-                      }
-                    >
-                      <input
-                        type="date"
-                        max={new Date().toISOString().slice(0, 10)}
-                        value={form.dop}
-                        onChange={(e) => {
-                          setForm((f) => ({ ...f, dop: e.target.value }));
-                          clear("dop");
-                        }}
-                        aria-invalid={!!errors.dop}
-                        className={FIELD + red(errors.dop)}
-                      />
-                      <FieldError message={errors.dop} />
-                    </Field>
-                  </>
-                ) : null}
-              </div>
-            </div>
-
-            <p className="mt-3 text-xs text-zinc-500">
-              The farmer stays <strong>Incomplete</strong> until they have an agronomist, a farm
-              boundary and at least one crop. The farm boundary is drawn in the mobile app.
-            </p>
-
-            {formError && <p className="mt-3 text-sm text-red-600">{formError}</p>}
-
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => setAdding(false)}
-                className="rounded-lg border border-zinc-300 px-4 py-2 text-sm dark:border-zinc-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
-              >
-                {saving ? "Adding…" : "Add farmer"}
-              </button>
-            </div>
-          </form>
-        </div>
+        <AddFarmerDialog
+          onClose={() => setAdding(false)}
+          onAdded={() => {
+            setAdding(false);
+            void load();
+          }}
+        />
       )}
 
       {/* Sits outside the table so it is never clipped by the scroll container

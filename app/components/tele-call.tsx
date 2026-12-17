@@ -19,6 +19,7 @@ import { DateInput, Select } from "./ui";
 import { asNote, LIMITS } from "../lib/validation";
 import { useFieldErrors } from "../lib/use-field-errors";
 import { FieldError } from "./field-error";
+import { useAuth } from "../lib/auth";
 
 // ------------------------------------------------------------------ labels
 
@@ -119,6 +120,42 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 export const fmtWhen = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-";
+
+/** Date and time of a call, with the year: 17 Dec 2026, 11:15 am. */
+const fmtCalledAt = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * "Called by: Amrutha" with the date and time on the next line, under a lead
+ * or farmer in every list - the latest call by ANY telecaller, so a colleague
+ * sees it before calling the same person again. Your own call reads "You";
+ * someone else's is in amber so it stands out. `children` go after the time
+ * (an outcome pill, a follow-up date).
+ */
+export function LastCalledBy({
+  call,
+  children,
+}: {
+  call: { at: string; by?: string; byId?: string | null };
+  children?: React.ReactNode;
+}) {
+  const { admin } = useAuth();
+  const mine = !!admin && !!call.byId && call.byId === admin._id;
+  return (
+    <div className="mt-1 text-[11px] leading-snug">
+      <div className="text-zinc-500">
+        Called by:{" "}
+        <span className={mine ? "font-medium text-zinc-700 dark:text-zinc-300" : "font-semibold text-amber-700 dark:text-amber-400"}>
+          {mine ? "You" : call.by || "Unknown"}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 tabular-nums text-zinc-400">
+        {fmtCalledAt(call.at)}
+        {children}
+      </div>
+    </div>
+  );
+}
 
 // ----- Follow-up day and time, as the common calendar and dropdown take them (local time).
 const pad = (n: number) => String(n).padStart(2, "0");

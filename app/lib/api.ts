@@ -55,6 +55,10 @@ export type Person = {
    * Dashboard tab under Farm Visits. Null when no date was set. Farmers only.
    */
   visitDate?: string | null;
+  /** The latest call to this farmer, by anyone (farmers list). */
+  lastCall?: LastCall | null;
+  /** The farmer's enquiry answers (Add / Edit farmer, the app's onboarding). Farmers only. */
+  enquiry?: Partial<EnquiryAnswers> | null;
   /**
    * What the field agent decided about this farmer on their last visit.
    *
@@ -229,7 +233,17 @@ export type Lead = {
   phoneMasked?: boolean;
   /** False for a lead without a number, or with mock (test) data. */
   callable?: boolean;
-  lastCall?: { at: string; status: TeleCallStatus; outcome: TeleOutcome | null } | null;
+  lastCall?: LastCall | null;
+};
+
+/** The latest call to a lead / farmer, by anyone: shown as "Called by" in the lists. */
+export type LastCall = {
+  at: string;
+  status: TeleCallStatus;
+  outcome?: TeleOutcome | null;
+  /** Who made it (any telecaller, not only you). */
+  by?: string;
+  byId?: string | null;
 };
 
 export type TeleCallStatus = "initiated" | "ringing" | "in_progress" | "completed" | "no_answer" | "busy" | "failed" | "canceled";
@@ -255,7 +269,7 @@ export type TeleMeetupFarmer = {
   /** The field executive who registered them in the app. */
   recordedBy: { _id: string; name: string } | null;
   createdAt: string;
-  lastCall: { _id: string; at: string; status: TeleCallStatus; outcome: TeleOutcome | null; followUpAt: string | null } | null;
+  lastCall: (LastCall & { _id: string; outcome: TeleOutcome | null; followUpAt: string | null }) | null;
 };
 
 export type TeleMeetupFarmersPage = {
@@ -1658,6 +1672,7 @@ export type EnquiryRow = {
     durationSec: number;
     hasRecording: boolean;
     by: string;
+    byId?: string | null;
   } | null;
   /** How many calls this farmer has had. */
   callCount?: number;
@@ -1965,6 +1980,11 @@ export const api = {
   /** Telecalling: ring the telecaller's mobile, then the lead (Exotel, recorded). */
   placeTeleCall: (leadId: string) =>
     json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ leadId }) }),
+  /** The top bar's dialer: a typed number, through Exotel like every other call. */
+  placeDialedCall: (phone: string) =>
+    json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ phone }) }),
+  /** End a call still ringing or on. Fails with "hang up on your phone" when Exotel will not. */
+  hangupTeleCall: (id: string) => json<{ call: TeleCall }>(`/api/tele-calls/${id}/hangup`, { method: "POST" }),
   /** The call now - the server asks Exotel while it is still live. */
   getTeleCall: (id: string) => json<{ call: TeleCall }>(`/api/tele-calls/${id}`),
   saveTeleFeedback: (id: string, body: TeleFeedbackInput) =>
@@ -2154,6 +2174,12 @@ export const api = {
      * in use, and the geocoder replaces it once a boundary is drawn.
      */
     farmAddress?: { state?: string; district?: string; taluk?: string; village?: string };
+    /** The farm's GPS point, both or neither. With no place picked, the place is named from it. */
+    location?: { latitude: number | null; longitude: number | null };
+    /** The same enquiry questions the app asks at onboarding. */
+    enquiry?: EnquiryAnswers;
+    /** The dialer call this farmer was onboarded on: its recording becomes their onboarding audio. */
+    callId?: string;
   }) => json<Person>("/api/users/farmers", { method: "POST", body: JSON.stringify(body) }),
   /**
    * Edit a farmer. Every field is optional and only what is sent is touched, so
@@ -2176,6 +2202,15 @@ export const api = {
        */
       skipped?: boolean;
       skipReason?: string;
+      /** Corrects where the farm is; the next boundary drawn no longer replaces it. */
+      farmAddress?: { state?: string; district?: string; taluk?: string; village?: string };
+      /**
+       * The farm's GPS point; both null clears it. Saved without a farmAddress
+       * in the same edit, the place is named from it.
+       */
+      location?: { latitude: number | null; longitude: number | null };
+      /** The farmer's enquiry; saved into its history like one from the app. */
+      enquiry?: EnquiryAnswers;
     }
   ) =>
     json<Person>(`/api/users/farmers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
@@ -2247,7 +2282,7 @@ export const api = {
     json<DiseaseReport[]>(`/api/disease-reports?farmer=${encodeURIComponent(farmerId)}`),
   addUserCrop: (
     userId: string,
-    body: { name: string; variety?: string; dop?: string | null; area?: number | null }
+    body: { name: string; variety?: string; farmingType?: string; dop?: string | null; area?: number | null }
   ) => json<Crop>(`/api/users/${userId}/crops`, { method: "POST", body: JSON.stringify(body) }),
   // Fill in or correct details on an existing crop — usually a missing D.O.P,
   // which the whole Package of Practices schedule is counted from.

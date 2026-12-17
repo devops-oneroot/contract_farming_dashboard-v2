@@ -46,6 +46,7 @@ import {
 import { useAuth } from "../lib/auth";
 import { ProfileMenu } from "./profile-menu";
 import { NotificationsMenu } from "./notifications-menu";
+import { Dialer } from "./dialer";
 import { canPath, homeFor, roleLabel } from "../lib/rbac";
 import { ThemeToggle } from "./theme-toggle";
 import { NavTooltip } from "./nav-tooltip";
@@ -581,6 +582,10 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      {/* The dialer: a button floating at the bottom right of every screen.
+          Only for accounts that may place calls. */}
+      <Dialer />
     </div>
   );
 }

@@ -49,6 +49,16 @@ import { isMaskedPhone, MASKED_FIELD_HINT, telHref } from "../../lib/phone";
 import { asDecimal, asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError, numberError } from "../../lib/validation";
 import { FieldError } from "../../components/field-error";
 import { useFieldErrors } from "../../lib/use-field-errors";
+import { EMPTY_LOCATION, type FarmLocation, FarmLocationPicker } from "../../components/farm-location-picker";
+import { EMPTY_LATLNG, type LatLng, LatLngFields, latLngError, latLngOf, latLngValue } from "../../components/lat-lng-fields";
+import {
+  blankEnquiry,
+  EnquiryFields,
+  enquiryChanged,
+  enquiryMissing,
+  enquiryOf,
+  Req,
+} from "../../components/enquiry-fields";
 import Link from "next/link";
 
 /** Red border on a field that has an error message under it. */
@@ -275,16 +285,22 @@ export default function FarmerDetailPage() {
 
   // Edit farmer identity (admin only).
   const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ name: "", mobile: "" });
+  // Everything Add farmer asks, so a farmer can be completed or corrected here.
+  const [editForm, setEditForm] = useState({ name: "", mobile: "", agronomistId: "", visitDate: "" });
   const [mobileBlurred, setMobileBlurred] = useState(false);
+  const [editLocation, setEditLocation] = useState<FarmLocation>(EMPTY_LOCATION);
+  /** The farm's GPS point - both or neither; clearing both removes it. */
+  const [editCoords, setEditCoords] = useState<LatLng>(EMPTY_LATLNG);
+  const [editEnquiry, setEditEnquiry] = useState(blankEnquiry());
+  const [enquiryError, setEnquiryError] = useState<string | null>(null);
 
   // Crops are added from the same Edit modal. A farmer can have several.
   const [catalog, setCatalog] = useState<CatalogCrop[]>([]);
-  const [cropForm, setCropForm] = useState({ name: "", variety: "", dop: "", area: "" });
+  const [cropForm, setCropForm] = useState({ name: "", variety: "", farmingType: "contract", dop: "", area: "" });
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const { errors, check, clear, set, setErrors } = useFieldErrors<"name" | "mobile" | "dop" | "area">();
+  const { errors, check, clear, set, setErrors } = useFieldErrors<"name" | "mobile" | "dop" | "area" | "coords">();
 
   useEffect(() => {
     (async () => {
@@ -346,10 +362,27 @@ export default function FarmerDetailPage() {
 
   const toInputDate = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : "");
 
+  /** The farmer's address as the location picker holds it. */
+  const locationOf = (p: Person): FarmLocation => ({
+    state: p.farmAddress?.state ?? "",
+    district: p.farmAddress?.district ?? "",
+    taluk: p.farmAddress?.taluk ?? "",
+    village: p.farmAddress?.village ?? "",
+  });
+
   function openEdit() {
     if (!farmer) return;
-    setEditForm({ name: farmer.name, mobile: farmer.mobile });
-    setCropForm({ name: "", variety: "", dop: "", area: "" });
+    setEditForm({
+      name: farmer.name,
+      mobile: farmer.mobile,
+      agronomistId: farmer.agronomist?._id ?? "",
+      visitDate: toInputDate(farmer.visitDate ?? null),
+    });
+    setEditLocation(locationOf(farmer));
+    setEditCoords(latLngOf(farmer.location));
+    setEditEnquiry(enquiryOf(farmer.enquiry));
+    setEnquiryError(null);
+    setCropForm({ name: "", variety: "", farmingType: "contract", dop: "", area: "" });
     setCropDops(Object.fromEntries(crops.map((c) => [c._id, toInputDate(c.dop)])));
     setFormError(null);
     setErrors({});
@@ -363,18 +396,71 @@ export default function FarmerDetailPage() {
     // these rules is left alone until someone edits it.
     const ok = check({
       name: farmer && editForm.name.trim() !== farmer.name ? nameError(editForm.name, { label: "farmer's name" }) : null,
-      mobile: farmer && editForm.mobile.trim() !== farmer.mobile ? mobileError(editForm.mobile) : null,
+      // Always, the saved number included: a farmer kept on 9000000017 has it
+      // corrected before anything else saves (the server refuses too). Not for
+      // a masked number ("+91 87*****635"): this role cannot see or change it.
+      mobile: farmer && !isMaskedPhone(farmer.mobile) ? mobileError(editForm.mobile) : null,
       area: cropForm.name ? numberError(cropForm.area, { required: false, label: "area (acres)", max: 10000 }) : null,
       // A new crop needs its planting date - the server refuses one without.
       dop: cropForm.name && !cropForm.dop && `Please enter the date of planting (D.O.P) for ${cropForm.name}.`,
+      coords: latLngError(editCoords),
     });
-    if (!ok) return;
+    // An enquiry left as it was is not re-saved; a changed one must be complete,
+    // as it must be when the app onboards a farmer.
+    const enquiryEdited = !!farmer && enquiryChanged(editEnquiry, enquiryOf(farmer.enquiry));
+    const enquiryGap = enquiryEdited ? enquiryMissing(editEnquiry) : null;
+    setEnquiryError(enquiryGap);
+    if (!ok || enquiryGap || !farmer) {
+      if (ok && enquiryGap) document.getElementById("edit-farmer-enquiry")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
-      if (farmer && (editForm.name !== farmer.name || editForm.mobile !== farmer.mobile)) {
-        const updated = await api.updateFarmer(id, editForm);
-        setFarmer((f) => (f ? { ...f, name: updated.name, mobile: updated.mobile } : f));
+      // Only what changed is sent, so saving cannot clear what was not touched.
+      const body: Parameters<typeof api.updateFarmer>[1] = {};
+      if (editForm.name !== farmer.name) body.name = editForm.name;
+      if (editForm.mobile !== farmer.mobile) body.mobile = editForm.mobile;
+      const before = locationOf(farmer);
+      if ((Object.keys(before) as (keyof FarmLocation)[]).some((k) => editLocation[k] !== before[k])) {
+        body.farmAddress = editLocation;
+      }
+      // Compared as numbers, so "11.90" for a saved 11.9 is not a change.
+      const pointBefore = latLngValue(latLngOf(farmer.location));
+      const pointNow = latLngValue(editCoords);
+      if (pointNow.latitude !== pointBefore.latitude || pointNow.longitude !== pointBefore.longitude) {
+        body.location = pointNow;
+      }
+      if (enquiryEdited) body.enquiry = editEnquiry;
+      const agronomistChanged = editForm.agronomistId !== (farmer.agronomist?._id ?? "");
+      const visitChanged = editForm.visitDate !== toInputDate(farmer.visitDate ?? null);
+      // A visit day goes with an agronomist: set with the assignment when that
+      // changes, otherwise on its own.
+      if (!agronomistChanged && visitChanged && editForm.agronomistId) body.visitDate = editForm.visitDate || null;
+
+      if (Object.keys(body).length) {
+        const updated = await api.updateFarmer(id, body);
+        setFarmer((f) =>
+          f
+            ? {
+                ...f,
+                name: updated.name,
+                mobile: updated.mobile,
+                farmAddress: updated.farmAddress,
+                location: updated.location,
+                enquiry: updated.enquiry,
+                visitDate: updated.visitDate,
+              }
+            : f
+        );
+      }
+      if (agronomistChanged) {
+        const updated = await api.assignAgronomist(
+          id,
+          editForm.agronomistId || null,
+          editForm.agronomistId ? editForm.visitDate || null : undefined
+        );
+        setFarmer((f) => (f ? { ...f, agronomist: updated.agronomist, visitDate: updated.visitDate } : f));
       }
 
       // Planting dates changed on existing crops.
@@ -393,6 +479,7 @@ export default function FarmerDetailPage() {
         const created = await api.addUserCrop(id, {
           name: cropForm.name,
           variety: cropForm.variety || undefined,
+          farmingType: cropForm.farmingType,
           dop: cropForm.dop || null,
           area: cropForm.area ? Number(cropForm.area) : null,
         });
@@ -1252,9 +1339,9 @@ export default function FarmerDetailPage() {
         <div className="modal-backdrop">
           <form
             onSubmit={submitEdit}
-            className="modal-panel border border-zinc-200 p-4 sm:max-w-md sm:p-5 dark:border-zinc-800"
+            className="modal-panel border border-zinc-200 p-4 sm:max-w-3xl sm:p-6 dark:border-zinc-800"
           >
-            <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="mb-5 flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Edit farmer details</h2>
               <button
                 type="button"
@@ -1268,8 +1355,12 @@ export default function FarmerDetailPage() {
             {/* Name, mobile and planting dates are edits; the crop below is an add. */}
             {perm.edit && (
               <>
-                <label className="mb-1 block text-sm text-zinc-500">Name</label>
-                <div className="mb-3">
+              {/* Two columns, laid out like Add farmer. */}
+              <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm text-zinc-500">
+                    Name <Req />
+                  </label>
                   <input
                     value={editForm.name}
                     onChange={(e) => {
@@ -1283,8 +1374,11 @@ export default function FarmerDetailPage() {
                   />
                   <FieldError message={errors.name} />
                 </div>
-    
-                <label className="mb-1 block text-sm text-zinc-500">Mobile number</label>
+
+                <div>
+                <label className="mb-1 block text-sm text-zinc-500">
+                  Mobile number <Req />
+                </label>
                 <input
                   value={editForm.mobile}
                   // Masked ("+91 87*****635") for roles that may not see it: shown, not editable.
@@ -1299,16 +1393,72 @@ export default function FarmerDetailPage() {
                   maxLength={MOBILE_DIGITS}
                   placeholder="10-digit mobile number"
                   aria-invalid={!!errors.mobile}
-                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.mobile || (editForm.mobile !== farmer?.mobile && mobileHint(editForm.mobile, mobileBlurred)))}
+                  className={"w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700" + red(errors.mobile || (!isMaskedPhone(farmer?.mobile) && mobileHint(editForm.mobile, mobileBlurred || editForm.mobile === farmer?.mobile)))}
                 />
                 <FieldError
-                  message={errors.mobile ?? (editForm.mobile === farmer?.mobile ? null : mobileHint(editForm.mobile, mobileBlurred))}
+                  // Shown as soon as the form opens when the saved number is not valid.
+                  message={errors.mobile ?? (isMaskedPhone(farmer?.mobile) ? null : mobileHint(editForm.mobile, mobileBlurred || editForm.mobile === farmer?.mobile))}
                 />
                 <p className="mt-1 text-xs text-amber-600">
                   The mobile number is how this farmer signs into the app — changing it changes their
                   login.
                 </p>
-    
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-sm text-zinc-500">Assign agronomist</label>
+                  <Select
+                    value={editForm.agronomistId}
+                    onChange={(e) =>
+                      // No agronomist, no visit to book.
+                      setEditForm((f) => ({ ...f, agronomistId: e.target.value, visitDate: e.target.value ? f.visitDate : "" }))
+                    }
+                    className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                  >
+                    <option value="">— Unassigned —</option>
+                    {agronomists.map((a) => (
+                      <option key={a._id} value={a._id}>
+                        {a.name} ({a.mobile})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                {/* Only with an agronomist: a visit day with nobody to visit means nothing. */}
+                {editForm.agronomistId ? (
+                  <div>
+                    <label className="mb-1 block text-sm text-zinc-500">Visit by</label>
+                    <input
+                      type="date"
+                      value={editForm.visitDate}
+                      onChange={(e) => setEditForm((f) => ({ ...f, visitDate: e.target.value }))}
+                      className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                    />
+                    <p className="mt-1 text-xs text-zinc-500">Shows against them in the app under Farm Visits.</p>
+                  </div>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+              </div>
+
+              <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                <p className="text-sm font-medium">Farm location</p>
+                <p className="mb-3 text-xs text-zinc-500">
+                  Saved as a correction: a farm boundary drawn later no longer replaces it.
+                </p>
+                <FarmLocationPicker value={editLocation} onChange={setEditLocation} />
+                <div className="mt-3">
+                  <LatLngFields
+                    value={editCoords}
+                    onChange={(next) => {
+                      setEditCoords(next);
+                      clear("coords");
+                    }}
+                    error={errors.coords}
+                  />
+                </div>
+              </div>
+
                 {/* Planting dates on crops this farmer already has. */}
                 {crops.length > 0 && (
                   <div className="mt-4 border-t border-zinc-100 pt-3 dark:border-zinc-800">
@@ -1368,6 +1518,18 @@ export default function FarmerDetailPage() {
   
                 {cropForm.name && (
                   <>
+                    {/* As on Add farmer: a contract crop is worked to a Package
+                        of Practices counted from the D.O.P, a regular one is not. */}
+                    <label className="mb-1 block text-sm text-zinc-500">Farming type</label>
+                    <Select
+                      value={cropForm.farmingType}
+                      onChange={(e) => setCropForm((f) => ({ ...f, farmingType: e.target.value }))}
+                      className="mb-3 w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+                    >
+                      <option value="contract">Contract farming</option>
+                      <option value="regular">Regular farming</option>
+                    </Select>
+
                     <label className="mb-1 block text-sm text-zinc-500">Variety</label>
                     {varieties.length > 0 ? (
                       <Select
@@ -1395,11 +1557,11 @@ export default function FarmerDetailPage() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-sm text-zinc-500">
-                          Date of planting (D.O.P) <span className="text-red-500">*</span>
+                          Date of planting (D.O.P) <Req />
                         </label>
                         <input
                           type="date"
-                          max={new Date().toISOString().slice(0, 10)}
+                          // No upper limit: a planned planting can be booked ahead.
                           value={cropForm.dop}
                           onChange={(e) => {
                             setCropForm((f) => ({ ...f, dop: e.target.value }));
@@ -1431,6 +1593,28 @@ export default function FarmerDetailPage() {
                     </p>
                   </>
                 )}
+              </div>
+            )}
+
+            {/* The same questions as Add farmer and the app's onboarding. */}
+            {perm.edit && (
+              <div id="edit-farmer-enquiry" className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                <p className="text-sm font-medium">
+                  Enquiry <Req />
+                </p>
+                <p className="mb-3 text-xs text-zinc-500">
+                  What the farmer is interested in. A changed answer is saved to their enquiry history, and
+                  every &quot;Yes&quot; reaches the team handling it on the Enquiries page.
+                </p>
+                <EnquiryFields
+                  value={editEnquiry}
+                  onChange={(next) => {
+                    setEditEnquiry(next);
+                    setEnquiryError(null);
+                  }}
+                  required
+                  error={enquiryError}
+                />
               </div>
             )}
 

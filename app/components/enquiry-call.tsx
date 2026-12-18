@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Phone, PhoneCall, X } from "lucide-react";
+import { useMayCall } from "../lib/use-may-call";
 
 import { api, type TeleCall } from "../lib/api";
 import { Loader } from "./loading";
@@ -50,6 +51,8 @@ export function EnquiryCallDialog({
   const [active, setActive] = useState<TeleCall | null>(initial);
   const [calls, setCalls] = useState<TeleCall[] | null>(null);
   const [placing, setPlacing] = useState(false);
+  // Only with the Call button switch on Roles & Access; the history and recordings stay for everyone.
+  const mayCall = useMayCall();
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const onCallsRef = useRef(onCalls);
@@ -157,6 +160,7 @@ export function EnquiryCallDialog({
             </h2>
             <p className="truncate text-xs text-zinc-500">{[farmer.mobile, farmer.place].filter(Boolean).join(" · ")}</p>
           </div>
+          {mayCall && (
           <button
             type="button"
             onClick={place}
@@ -168,6 +172,7 @@ export function EnquiryCallDialog({
           >
             {placing ? <Loader label="" size={14} /> : <Phone size={14} />} {active ? "Call again" : "Call"}
           </button>
+          )}
           <button
             type="button"
             onClick={onClose}

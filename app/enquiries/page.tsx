@@ -636,6 +636,7 @@ export default function EnquiriesPage() {
   const { admin } = useAuth();
   const rowLink = useRowLink();
   const canAssign = canDo(admin, "enquiries", "edit");
+  const mayCall = canDo(admin, "calling", "view");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<EnquiryRow[]>([]);
   const [categories, setCategories] = useState<EnquiryCategory[]>([]);
@@ -1091,6 +1092,9 @@ export default function EnquiriesPage() {
                     </td>
                     {/* Call through Exotel, then the latest call's recording - pinned right, like Field Sales' Bill. */}
                     <td className={`pin-right ${CALL_COL}`}>
+                      {/* Calling needs the Call button switch (Roles & Access), the server's rule; the
+                          recording and history below stay for everyone. */}
+                      {mayCall ? (
                       <button
                         type="button"
                         onClick={() => callFarmer(r)}
@@ -1100,6 +1104,11 @@ export default function EnquiriesPage() {
                       >
                         {placing === r._id ? <Loader label="" size={13} /> : <Phone size={13} />} Call
                       </button>
+                      ) : (
+                        <span className="text-[11px] text-zinc-400" title="Needs Call button on Roles & Access">
+                          No call access
+                        </span>
+                      )}
                       {/* Under the button: the latest call's recording (or its status), opening every call. */}
                       {r.lastCall ? (
                         <button

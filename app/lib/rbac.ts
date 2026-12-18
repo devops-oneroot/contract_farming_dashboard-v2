@@ -15,6 +15,13 @@ export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group
   leads: { label: "Leads", hrefs: ["/leads"], group: "Telecalling" },
   feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"], group: "Telecalling" },
   telecalls: { label: "Calls (Telecalling)", hrefs: ["/tele-calls"], group: "Telecalling" },
+  // Not a page: whether this role may place calls (the dialer and every Call button).
+  calling: {
+    label: "Call button",
+    hrefs: [],
+    group: "Telecalling",
+    hint: "On = the dialer and every Call button · off = no calling",
+  },
   meetup_farmers: { label: "Meetup Farmers", hrefs: ["/meetup-farmers"], group: "Telecalling" },
   enquiries: { label: "Enquiries", hrefs: ["/enquiries"], group: "Telecalling" },
   farmers: { label: "Farmers", hrefs: ["/farmers"], group: "People" },

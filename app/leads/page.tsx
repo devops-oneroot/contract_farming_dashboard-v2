@@ -6,6 +6,7 @@ import { MapPin, Phone, Search } from "lucide-react";
 import { api, type Lead, type LeadsPage, type TeleCall } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { canSeePhone } from "../lib/phone";
+import { canDo } from "../lib/rbac";
 import { Select } from "../components/ui";
 import { ScreenFilters } from "../components/date-range-filter";
 import { Loader, LoadingOverlay } from "../components/loading";
@@ -42,6 +43,9 @@ export default function LeadsPage() {
   const { admin } = useAuth();
   // Roles with Phone numbers access get full numbers; the server masks them for everyone else.
   const fullPhones = canSeePhone(admin);
+  // Calling needs the Call button switch on Roles & Access - the server's
+  // rule too - so a role without it sees no Call button rather than one that fails.
+  const mayCall = canDo(admin, "calling", "view");
 
   // Debounced: searching happens on the server, so not one request per keystroke.
   useEffect(() => {
@@ -260,6 +264,7 @@ export default function LeadsPage() {
                     )}
                   </td>
                   <td className="text-right">
+                    {mayCall ? (
                     <button
                       onClick={() => call(l)}
                       disabled={!l.callable || calling === l._id}
@@ -268,6 +273,11 @@ export default function LeadsPage() {
                     >
                       {calling === l._id ? <Loader label="" size={14} /> : <Phone size={14} />} Call
                     </button>
+                    ) : (
+                      <span className="text-xs text-zinc-400" title="Needs Call button on Roles & Access">
+                        No call access
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

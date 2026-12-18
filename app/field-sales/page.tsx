@@ -25,6 +25,7 @@ import { Loader, LoadingBlock } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { useDateRange } from "../lib/date-range";
 import { usePerm } from "../lib/use-perm";
+import { useMayCall } from "../lib/use-may-call";
 import { useRowLink } from "../components/row-link";
 
 
@@ -52,6 +53,8 @@ export default function FieldSalesPage() {
    * above it, and a Call button at the end of each row.
    */
   const isTelecaller = admin?.role === "telecaller";
+  // The Call button switch on Roles & Access (the server checks it too).
+  const mayCall = useMayCall();
   /** The sale whose call is being placed, and the call window once it is. */
   const [callingId, setCallingId] = useState<string | null>(null);
   const [activeCall, setActiveCall] = useState<TeleCall | null>(null);
@@ -579,6 +582,7 @@ export default function FieldSalesPage() {
                     {isTelecaller && (
                       // The row's click (open the sale) is not set off by the button.
                       <td onClick={(e) => e.stopPropagation()} className={`pin-right text-center ${CALL_COL}`}>
+                        {mayCall ? (
                         <button
                           type="button"
                           onClick={() => callBuyer(s)}
@@ -594,6 +598,11 @@ export default function FieldSalesPage() {
                         >
                           {callingId === s._id ? <Loader label="" size={14} /> : <Phone size={14} />} Call
                         </button>
+                        ) : (
+                          <span className="text-xs text-zinc-400" title="Needs Call button on Roles & Access">
+                            No call access
+                          </span>
+                        )}
                       </td>
                     )}
                   </tr>

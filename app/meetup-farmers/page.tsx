@@ -10,6 +10,7 @@ import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination } from "../components/pagination";
 import { TeleCallDialog, OutcomePill, LastCalledBy, fmtWhen } from "../components/tele-call";
 import { TouchPoints } from "../components/touch-points";
+import { useMayCall } from "../lib/use-may-call";
 
 const PAGE_SIZE = 20;
 
@@ -39,6 +40,7 @@ export default function MeetupFarmersPage() {
   const [meetupId, setMeetupId] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [calling, setCalling] = useState<string | null>(null);
+  const mayCall = useMayCall();
   const [active, setActive] = useState<TeleCall | null>(null);
 
   // The first load is immediate; while typing a search, wait for a pause.
@@ -226,14 +228,21 @@ export default function MeetupFarmersPage() {
                     <div className="text-xs text-zinc-500">{fmtWhen(f.createdAt)}</div>
                   </td>
                   <td className="text-right">
-                    <button
-                      onClick={() => call(f)}
-                      disabled={calling === f._id || !data?.calling.configured}
-                      title={data?.calling.configured ? `Call ${f.name}` : "Calling is not set up on the server yet"}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {calling === f._id ? <Loader label="" size={14} /> : <Phone size={14} />} Call
-                    </button>
+                    {/* Only with the Call button switch on Roles & Access (the server's rule too). */}
+                    {mayCall ? (
+                      <button
+                        onClick={() => call(f)}
+                        disabled={calling === f._id || !data?.calling.configured}
+                        title={data?.calling.configured ? `Call ${f.name}` : "Calling is not set up on the server yet"}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {calling === f._id ? <Loader label="" size={14} /> : <Phone size={14} />} Call
+                      </button>
+                    ) : (
+                      <span className="text-xs text-zinc-400" title="Needs Call button on Roles & Access">
+                        No call access
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

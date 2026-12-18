@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useMayCall } from "../lib/use-may-call";
 import { Ban, CalendarClock, CheckCircle2, Loader2, Phone, PhoneCall, Timer, User, X, type LucideIcon } from "lucide-react";
 import { api, type EnquiryStatus, type EnquiryStatusInput, type TeleCall } from "../lib/api";
 import { telHref } from "../lib/phone";
@@ -340,6 +341,8 @@ export function EnquiryFollowUpDialog({
 }) {
   const farmerId = item.farmerId ?? "";
   const [calling, setCalling] = useState(false);
+  // Only with the Call button switch on Roles & Access (the server checks it too).
+  const mayCall = useMayCall();
   const [callMsg, setCallMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const due = dueLabel(item.followUpAt);
 
@@ -402,6 +405,7 @@ export function EnquiryFollowUpDialog({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {mayCall && (
           <button
             type="button"
             onClick={call}
@@ -410,6 +414,7 @@ export function EnquiryFollowUpDialog({
           >
             {calling ? <Loader2 size={15} className="animate-spin" /> : <PhoneCall size={15} />} Call farmer
           </button>
+          )}
           {/* Only with the full number (Phone numbers access); "Call farmer" works for everyone. */}
           {telHref(item.toPhone) && (
             <a

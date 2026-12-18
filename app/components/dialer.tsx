@@ -72,7 +72,7 @@ export function Dialer() {
     };
   }, [open, busy]);
 
-  if (!canDo(admin, "telecalls", "add")) return null;
+  if (!canDo(admin, "calling", "view")) return null;
 
   // A round button floating at the bottom right of every screen; the pad opens
   // above it. The pad comes after the button so the Add farmer popup it opens

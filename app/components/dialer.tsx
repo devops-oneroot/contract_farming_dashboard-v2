@@ -86,7 +86,7 @@ export function Dialer() {
         title={busy ? "A call is on" : open ? "Close dialer" : "Dialer"}
         aria-label={open ? "Close dialer" : "Open dialer"}
         aria-expanded={open}
-        className={`fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95 ${
+        className={`fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95 ${
           busy
             ? "animate-pulse bg-emerald-600 shadow-emerald-600/40"
             : open
@@ -101,7 +101,7 @@ export function Dialer() {
           ref={panel}
           role="dialog"
           aria-label="Dialer"
-          className="fixed inset-x-2 bottom-24 z-50 sm:inset-x-auto sm:right-6 sm:w-80"
+          className="scroll-thin fixed inset-x-2 bottom-24 z-50 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl sm:inset-x-auto sm:right-6 sm:w-80"
         >
           <DialPad onBusy={setBusy} onClose={() => setOpen(false)} canOnboard={canDo(admin, "farmers", "add")} />
         </div>
@@ -428,14 +428,14 @@ function DialPad({
             {error ?? hint ?? (digits.length ? `${digits.length}/${MAX_DIGITS}` : "")}
           </p>
 
-          <div className="mt-1 grid grid-cols-3 gap-x-5 gap-y-3 px-2">
+          <div className="mt-1 grid grid-cols-3 gap-x-5 gap-y-3 px-2 [@media(max-height:700px)]:gap-y-2">
             {KEYS.map(([k, letters]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => press(k)}
                 aria-label={k}
-                className="mx-auto flex h-14 w-14 flex-col items-center justify-center rounded-full bg-zinc-100 leading-none transition hover:bg-zinc-200 active:scale-95 active:bg-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:active:bg-zinc-700"
+                className="mx-auto flex h-14 w-14 flex-col items-center [@media(max-height:700px)]:h-12 [@media(max-height:700px)]:w-12 justify-center rounded-full bg-zinc-100 leading-none transition hover:bg-zinc-200 active:scale-95 active:bg-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:active:bg-zinc-700"
               >
                 <span className="text-xl font-medium">{k}</span>
                 <span className="mt-0.5 h-2.5 text-[9px] font-semibold tracking-widest text-zinc-500">{letters}</span>
@@ -443,7 +443,7 @@ function DialPad({
             ))}
           </div>
 
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex justify-center [@media(max-height:700px)]:mt-3">
             <button
               type="submit"
               disabled={placing}

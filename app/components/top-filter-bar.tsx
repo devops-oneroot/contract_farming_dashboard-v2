@@ -77,18 +77,20 @@ export function TopFilterBar() {
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 py-1.5">
         {hasDates && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 max-w-full items-center gap-2 sm:shrink-0">
+            {/* On a phone the quick ranges and the date boxes wrap onto two lines
+                instead of running off the screen; one row from sm up. */}
             {/* Line 1 is one row: the label sits beside the controls, not above
                 (line 2's filters keep theirs on top). The range in words is its tooltip. */}
             {/* <span className="filter-label" title={describe(from, to)}>
               Date
             </span> */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
               {/* Quick ranges: one segmented control; the chosen one is filled in the brand colour. */}
               <div
                 role="group"
                 aria-label="Quick range"
-                className="flex h-9 shrink-0 items-center gap-0.5 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900/60"
+                className="flex h-9 max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900/60"
               >
                 {DATE_PRESETS.map((p) => {
                   const on = active === p.key;
@@ -126,7 +128,7 @@ export function TopFilterBar() {
                     const f = e.target.value;
                     setPicked({ from: f, to: to && f > to ? f : to });
                   }}
-                  className="!h-7 !w-auto min-w-[10rem] shrink-0"
+                  className="!h-7 !w-auto min-w-[8.5rem] shrink-0 sm:min-w-[10rem]"
                 />
                 <ArrowRight size={13} className="shrink-0 text-zinc-400" aria-hidden />
                 <DateInput
@@ -137,7 +139,7 @@ export function TopFilterBar() {
                     const t = e.target.value;
                     setPicked({ from: from && t < from ? t : from, to: t });
                   }}
-                  className="!h-7 !w-auto min-w-[10rem] shrink-0"
+                  className="!h-7 !w-auto min-w-[8.5rem] shrink-0 sm:min-w-[10rem]"
                 />
               </div>
             </div>

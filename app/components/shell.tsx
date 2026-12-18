@@ -231,6 +231,19 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const myRole = roleLabel(admin?.role, admin?.roleLabel);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // The phone drawer closes on any page change (a link, Back, the bell) and on
+  // Escape, not only on its ✕ - set while rendering, like openGroup below.
+  const [drawerPath, setDrawerPath] = useState(pathname);
+  if (drawerPath !== pathname) {
+    setDrawerPath(pathname);
+    if (mobileOpen) setMobileOpen(false);
+  }
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMobileOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
 
   /**
    * Accordion: one menu group open at a time. Opening a group closes the
@@ -489,7 +502,9 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   })();
 
   return (
-    <div className="flex h-screen gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
+    // h-dvh, not h-screen: on a phone 100vh includes the strip behind the
+    // browser's address bar, which hid the bottom of every page (the pager).
+    <div className="flex h-dvh gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
       {/* Desktop sidebar */}
       <aside
         className="hidden shrink-0 overflow-hidden rounded-[10px] border border-zinc-200/70 bg-gradient-to-b from-white via-white to-brand-50/40 shadow-[0_1px_3px_rgba(16,16,16,0.05)] transition-[width] duration-200 lg:block dark:border-zinc-800 dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-950"
@@ -508,23 +523,31 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
           mobileOpen ? "translate-x-0" : "-translate-x-[calc(100%+1rem)]"
         }`}
       >
+        {/* A full 40px tap target, above the logo row (z-10), so a thumb on a
+            phone always lands on it. Escape and any page change close it too. */}
         <button
+          type="button"
           onClick={() => setMobileOpen(false)}
-          className="absolute right-3 top-4 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+          className="absolute right-2 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 active:bg-zinc-200 dark:hover:bg-zinc-900 dark:active:bg-zinc-800"
           title="Close menu"
+          aria-label="Close menu"
         >
-          <X size={18} />
+          <X size={20} />
         </button>
         {sidebar(false)}
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:gap-1.5">
+      {/* Phones and tablets (below lg): this whole column scrolls as one page -
+          the top bar stays pinned, the filters scroll away with the content,
+          and a list's pager sits at its end. From lg up only <main> scrolls and
+          a table fits the screen (globals.css), as on a laptop. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain sm:gap-1.5 lg:overflow-visible">
         {/* Top bar */}
         {/* z-30: the header (and the profile popup inside it) stays above page
             content - pinned table headers, cards, maps - while the mobile
             drawer (z-40), dialogs (z-50) and the photo viewer still cover it. */}
         {/* The accent is the bar's own left border, so it curves round the corners. */}
-        <header className="relative z-30 flex h-16 shrink-0 items-center gap-3 rounded-[10px] border border-l-4 border-zinc-200/70 border-l-brand-500 bg-white/85 px-4 shadow-[0_1px_3px_rgba(16,16,16,0.05)] backdrop-blur-md sm:px-6 dark:border-zinc-800 dark:border-l-brand-500 dark:bg-zinc-950/85">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center lg:relative gap-3 rounded-[10px] border border-l-4 border-zinc-200/70 border-l-brand-500 bg-white/85 px-4 shadow-[0_1px_3px_rgba(16,16,16,0.05)] backdrop-blur-md sm:px-6 dark:border-zinc-800 dark:border-l-brand-500 dark:bg-zinc-950/85">
           <button
             onClick={() => setMobileOpen(true)}
             className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 lg:hidden dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -562,7 +585,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
 
         {/* A faint accent glow at the top of every page, scrolling with it. */}
         <main
-          className="scroll-thin min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-zinc-200/70 bg-white/45 shadow-[0_1px_3px_rgba(16,16,16,0.05)] dark:border-zinc-800 dark:bg-zinc-950/40"
+          className="scroll-thin shrink-0 rounded-[10px] border lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto border-zinc-200/70 bg-white/45 shadow-[0_1px_3px_rgba(16,16,16,0.05)] dark:border-zinc-800 dark:bg-zinc-950/40"
           style={{
             backgroundImage:
               "radial-gradient(60rem 22rem at 0% 0%, color-mix(in oklab, var(--brand-500) 7%, transparent), transparent), radial-gradient(40rem 18rem at 100% 0%, color-mix(in oklab, var(--viz-1) 5%, transparent), transparent)",
@@ -572,7 +595,9 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
         >
           {/* .page-frame / .page-body: a page with a main table fits the
               screen and only the table scrolls (see globals.css). */}
-          <div className="page-frame mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-2">
+          {/* pb-24 below lg: room under the last row and the pager, so the
+              floating dialer button never covers them. */}
+          <div className="page-frame mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-2 pb-24 lg:pb-2">
             {/* Page title on phones, where the top bar shows the logo instead */}
             <div className="mb-3 sm:hidden">
               {crumb ? <p className="text-[11px] font-medium text-zinc-400">{crumb.group}</p> : null}

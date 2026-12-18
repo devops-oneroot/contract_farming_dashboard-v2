@@ -554,26 +554,41 @@ body {
  * full-height space as the table it stands in for, so nothing jumps when the
  * data arrives. Not inside a popup.
  */
-.page-frame:has(:is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))) {
-  height: 100%;
+/*
+ * Laptop and up (lg, 64rem) only. On a phone or tablet the filters alone take
+ * half the screen, so a table squeezed into what is left was a sliver and its
+ * pager was pushed off the bottom. There the page scrolls as one instead
+ * (components/shell.tsx): a table takes its natural height and the pager
+ * sits at its end.
+ */
+@media (min-width: 64rem) {
+  .page-frame:has(:is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))) {
+    height: 100%;
+  }
+  .page-frame:has(:is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))) > .page-body,
+  .page-body
+    :where(div, section):not(.grid, .modal-backdrop, .modal-panel):has(
+      :is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))
+    ) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .page-body :is(.table-wrap, .fill-scroll) {
+    flex: 1 1 0%;
+    min-height: 14rem;
+    max-height: none;
+  }
+  .page-body .loading-fill:not(.modal-panel *) {
+    flex: 1 1 0%;
+  }
 }
-.page-frame:has(:is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))) > .page-body,
-.page-body
-  :where(div, section):not(.grid, .modal-backdrop, .modal-panel):has(
-    :is(.table-wrap, .fill-scroll, .loading-fill:not(.modal-panel *))
-  ) {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.page-body :is(.table-wrap, .fill-scroll) {
-  flex: 1 1 0%;
-  min-height: 14rem;
-  max-height: none;
-}
-.page-body .loading-fill:not(.modal-panel *) {
-  flex: 1 1 0%;
+/* Below lg a page's loading placeholder still has room to show its spinner. */
+@media (max-width: 63.999rem) {
+  .page-body .loading-fill:not(.modal-panel *) {
+    min-height: 16rem;
+  }
 }
 
 /*

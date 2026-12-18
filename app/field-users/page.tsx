@@ -290,7 +290,9 @@ export default function FieldUsersPage() {
             inside it (globals.css), headings pinned, pager still in view. */}
         {/* No sideways scroll: text cells wrap, the buttons go icon-only
             below xl, and the less important columns drop out on small screens. */}
-        <div className="relative fill-scroll scroll-thin overflow-y-auto overflow-x-hidden">
+        {/* Sideways scroll below lg, so on a narrow phone the last columns (the
+            buttons) can still be reached; no sideways scroll on a laptop. */}
+        <div className="relative fill-scroll scroll-thin overflow-y-auto overflow-x-auto lg:overflow-x-hidden">
           {/* Loading: a spinner centred over the table. */}
           <LoadingOverlay show={loading} />
           <table className="data-table compact [&_td]:whitespace-normal [&_td]:break-words">

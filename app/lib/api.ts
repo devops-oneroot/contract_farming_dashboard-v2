@@ -1676,7 +1676,67 @@ export type EnquiryRow = {
   } | null;
   /** How many calls this farmer has had. */
   callCount?: number;
+  /** The banks this enquiry went to, oldest first, each with its Ref. ID and remarks. Missing on an older backend. */
+  banks?: EnquiryBankEntry[];
 };
+
+/** A bank an enquiry can go to (Enquiries page > Bank). */
+export type EnquiryBank = { _id: string; name: string };
+
+/** Where a bank's application stands: Applied -> In process -> Sanctioned -> Disbursed, or Rejected. */
+export type EnquiryBankStatus = "applied" | "in_process" | "sanctioned" | "rejected" | "disbursed";
+
+/** One bank a farmer's enquiry went to. Each bank appears at most once per farmer. */
+export type EnquiryBankEntry = {
+  _id: string;
+  bankId: string;
+  bankName: string;
+  bankRef: string;
+  notes: string;
+  status: EnquiryBankStatus;
+  /** Who moved it to this status, and when. */
+  statusAt: string;
+  statusBy: string;
+  /** Rupees, and the day ('YYYY-MM-DD'); null when not recorded. */
+  sanctionedAmount: number | null;
+  sanctionedOn: string | null;
+  disbursedAmount: number | null;
+  disbursedOn: string | null;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** A bank entry's fields. An add needs bankId; an edit may send only what changes. `note` goes in the history only. */
+export type EnquiryBankEntryInput = {
+  bankId?: string;
+  status?: EnquiryBankStatus;
+  bankRef?: string;
+  notes?: string;
+  sanctionedAmount?: number | null;
+  sanctionedOn?: string | null;
+  disbursedAmount?: number | null;
+  disbursedOn?: string | null;
+  note?: string;
+};
+
+/** One change to a farmer's bank entries: added, updated (status move and { field: [from, to] }) or removed. */
+export type EnquiryBankEvent = {
+  _id: string;
+  entryId: string;
+  bankName: string;
+  kind: "added" | "updated" | "removed";
+  fromStatus: EnquiryBankStatus | null;
+  toStatus: EnquiryBankStatus | null;
+  changes: Record<string, [unknown, unknown]>;
+  note: string;
+  byName: string;
+  createdAt: string;
+};
+
+/** A farmer's bank entries and their history, newest event first. */
+export type EnquiryBankState = { items: EnquiryBankEntry[]; events: EnquiryBankEvent[] };
 
 /**
  * In progress (new) -> Follow-up (date + reason, listed for telecallers) ->
@@ -1913,6 +1973,34 @@ export const api = {
       users: { id: string; label: string; role: string }[];
     }>("/api/enquiries/routes"),
   /** Every enquiry saved for one farmer in the app, newest first, and their answers now. */
+  /** Banks an enquiry can go to, by name. */
+  listEnquiryBanks: () => json<{ items: EnquiryBank[] }>("/api/enquiries/banks"),
+  /** Add a bank (Edit on Enquiries). */
+  createEnquiryBank: (name: string) =>
+    json<{ bank: EnquiryBank; items: EnquiryBank[] }>("/api/enquiries/banks", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  /** Rename a bank (Edit on Enquiries). Farmers keep it under the new name. */
+  renameEnquiryBank: (id: string, name: string) =>
+    json<{ bank: EnquiryBank; items: EnquiryBank[] }>(`/api/enquiries/banks/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    }),
+  /** A farmer's bank entries and their history. Each call below returns the same after its change. */
+  getEnquiryBankEntries: (farmerId: string) => json<EnquiryBankState>(`/api/enquiries/${farmerId}/banks`),
+  /** Add a bank to a farmer's enquiry (Applied unless a status is given). */
+  addEnquiryBankEntry: (farmerId: string, body: EnquiryBankEntryInput) =>
+    json<EnquiryBankState>(`/api/enquiries/${farmerId}/banks`, { method: "POST", body: JSON.stringify(body) }),
+  /** Change one bank entry: status, bank, Ref. ID, remarks, amounts, dates; with an optional note for the history. */
+  updateEnquiryBankEntry: (farmerId: string, entryId: string, body: EnquiryBankEntryInput) =>
+    json<EnquiryBankState>(`/api/enquiries/${farmerId}/banks/${entryId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  /** Take a bank off a farmer's enquiry (it stays in the history). */
+  removeEnquiryBankEntry: (farmerId: string, entryId: string) =>
+    json<EnquiryBankState>(`/api/enquiries/${farmerId}/banks/${entryId}`, { method: "DELETE" }),
   /** Set a farmer's enquiry status (Enquiries page). A follow-up needs a date and reason. */
   setEnquiryStatus: (farmerId: string, body: EnquiryStatusInput) =>
     json<EnquiryStatusSaved>(`/api/enquiries/${farmerId}/status`, { method: "PUT", body: JSON.stringify(body) }),

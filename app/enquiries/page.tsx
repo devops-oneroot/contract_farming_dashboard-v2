@@ -7,6 +7,8 @@ import {
   api,
   type EnquiryAnswers,
   type EnquiryAssignee,
+  type EnquiryBank,
+  type EnquiryBankEntry,
   type EnquiryCategory,
   type EnquiryCrop,
   type EnquiryRow,
@@ -16,6 +18,8 @@ import {
 } from "../lib/api";
 import { EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import { EnquiryCallDialog, lastCallFrom } from "../components/enquiry-call";
+import { BankDialog } from "../components/enquiry-bank";
+import { BANK_STATUSES, BanksCell, FarmerBanksDialog } from "../components/enquiry-farmer-banks";
 import { fmtDuration, fmtWhen as fmtCallWhen, LastCalledBy } from "../components/tele-call";
 import { useRowLink } from "../components/row-link";
 import { useAuth } from "../lib/auth";
@@ -656,6 +660,32 @@ export default function EnquiriesPage() {
   const [callFor, setCallFor] = useState<{ row: EnquiryRow; call: TeleCall | null } | null>(null);
   /** The farmer a call is being placed to. */
   const [placing, setPlacing] = useState<string | null>(null);
+  /** Banks an enquiry can go to (the Bank column), and whether their popup is open. */
+  const [banks, setBanks] = useState<EnquiryBank[]>([]);
+  const [bankOpen, setBankOpen] = useState(false);
+  /**
+   * The farmer whose banks popup is open (by id, so it follows saves to the
+   * row), opened on one bank's editor or on the add form.
+   */
+  const [banksFor, setBanksFor] = useState<{ id: string; entryId?: string; adding?: boolean } | null>(null);
+
+  useEffect(() => {
+    api
+      .listEnquiryBanks()
+      .then((r) => setBanks(r.items))
+      // An older backend has no banks: the column then offers none.
+      .catch(() => setBanks([]));
+  }, []);
+
+  /** Put a farmer's bank entries (after an add, edit or remove) on their row. */
+  const putBanks = (farmerId: string, items: EnquiryBankEntry[]) => {
+    const put = (list: EnquiryRow[]) => list.map((x) => (x._id === farmerId ? { ...x, banks: items } : x));
+    setRows(put);
+    setSummaryRows(put);
+  };
+  const banksRow = banksFor
+    ? (rows.find((x) => x._id === banksFor.id) ?? summaryRows.find((x) => x._id === banksFor.id))
+    : null;
 
   /** Ring this account's mobile, then the farmer; the call window follows the call. */
   const callFarmer = async (row: EnquiryRow) => {
@@ -741,6 +771,10 @@ export default function EnquiriesPage() {
   const [taluk, setTaluk] = useState("");
   const [crop, setCrop] = useState("");
   const [assign, setAssign] = useState<"" | "assigned" | "unassigned" | "land" | "noland">("");
+  /** A bank id, or "none" for farmers with no bank yet. */
+  const [bankFilter, setBankFilter] = useState("");
+  /** A bank status: farmers with at least one bank (the picked one, if any) in it. */
+  const [bankStatus, setBankStatus] = useState("");
 
   // Options come from what is loaded, so they only ever offer real values.
   const districts = useMemo(
@@ -775,12 +809,18 @@ export default function EnquiriesPage() {
         if (assign === "unassigned" && assigned) return false;
         if (assign === "land" && r.acres == null) return false;
         if (assign === "noland" && r.acres != null) return false;
+        const rb = r.banks ?? [];
+        if (bankFilter === "none" && rb.length > 0) return false;
+        if (bankFilter && bankFilter !== "none" && !rb.some((b) => b.bankId === bankFilter)) return false;
+        // With a bank picked, the status is that bank's; otherwise any of the farmer's banks.
+        if (bankStatus && !rb.some((b) => b.status === bankStatus && (!bankFilter || bankFilter === "none" || b.bankId === bankFilter)))
+          return false;
         return true;
       }),
-    [rows, dept, district, activeTaluk, crop, assign]
+    [rows, dept, district, activeTaluk, crop, assign, bankFilter, bankStatus]
   );
 
-  const activeFilters = [dept, district, activeTaluk, crop, assign].filter(Boolean).length;
+  const activeFilters = [dept, district, activeTaluk, crop, assign, bankFilter, bankStatus].filter(Boolean).length;
   // What the bar's one Clear filter resets on this screen, the search included.
   const clearFilters = () => {
     setSearch("");
@@ -789,9 +829,11 @@ export default function EnquiriesPage() {
     setTaluk("");
     setCrop("");
     setAssign("");
+    setBankFilter("");
+    setBankStatus("");
   };
 
-  const filterKey = `${search}|${dept}|${district}|${activeTaluk}|${crop}|${assign}`;
+  const filterKey = `${search}|${dept}|${district}|${activeTaluk}|${crop}|${assign}|${bankFilter}|${bankStatus}`;
   const { pageItems, pager, total } = usePaged(filtered, PAGE_SIZE, filterKey);
 
   // A notification clicked while already on this page: open that farmer's history.
@@ -815,6 +857,26 @@ export default function EnquiriesPage() {
       {canAssign && assignOpen && (
         <AssignDialog onClose={() => setAssignOpen(false)} onSaved={() => setReloadKey((k) => k + 1)} />
       )}
+
+      {banksRow && banksFor && (
+        <FarmerBanksDialog
+          // Each opening starts afresh (on the bank or the add form it was opened for).
+          key={`${banksFor.id}:${banksFor.entryId ?? ""}:${banksFor.adding ? 1 : 0}`}
+          farmer={{ _id: banksRow._id, name: banksRow.name, mobile: banksRow.mobile }}
+          entries={banksRow.banks ?? []}
+          banks={banks}
+          focusEntryId={banksFor.entryId}
+          startAdding={banksFor.adding}
+          canManageList={canAssign}
+          onOpenList={() => setBankOpen(true)}
+          // Esc with the bank list open on top closes only the list.
+          onClose={() => !bankOpen && setBanksFor(null)}
+          onChanged={(items) => putBanks(banksRow._id, items)}
+        />
+      )}
+
+      {/* After the farmer's popup, so "Add a bank to the list" opens on top of it. */}
+      {canAssign && bankOpen && <BankDialog banks={banks} onClose={() => setBankOpen(false)} onChanged={setBanks} />}
 
       {historyFor && <HistoryDialog row={historyFor} onClose={() => setHistoryFor(null)} />}
 
@@ -935,8 +997,43 @@ export default function EnquiriesPage() {
             ]}
           />
         </div>
+        <div className="filter-field">
+          <span className="filter-label">Bank</span>
+          <Select
+            aria-label="Bank"
+            value={bankFilter}
+            onValueChange={(v) => {
+              setBankFilter(v);
+              // A farmer with no bank has no bank status.
+              if (v === "none") setBankStatus("");
+            }}
+            isSearch
+            options={[
+              { value: "", label: "Any bank" },
+              { value: "none", label: "No bank yet" },
+              ...banks.map((b) => ({ value: b._id, label: b.name })),
+            ]}
+          />
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Bank status</span>
+          <Select
+            aria-label="Bank status"
+            value={bankStatus}
+            onValueChange={setBankStatus}
+            disabled={bankFilter === "none"}
+            options={[{ value: "", label: "Any status" }, ...BANK_STATUSES.map((s) => ({ value: s.key, label: s.label }))]}
+          />
+        </div>
         {canAssign && (
-          <div className="flex shrink-0 justify-end ml-auto">
+          <div className="flex shrink-0 justify-end gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={() => setBankOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Landmark size={15} /> Bank
+            </button>
             <button
               type="button"
               onClick={() => setAssignOpen(true)}
@@ -978,6 +1075,7 @@ export default function EnquiriesPage() {
               <th>Assigned to</th>
               <th>Onboarded by</th>
               <th>Date</th>
+              <th>Banks · Status · Ref. ID · Remarks</th>
               <th className={`pin-right pin-edge ${STATUS_COL}`}>Status</th>
               <th className={`pin-right ${CALL_COL}`}>Call</th>
             </tr>
@@ -985,7 +1083,7 @@ export default function EnquiriesPage() {
           <tbody>
             {loading ? null : pageItems.length === 0 ? (
               <tr>
-                <td colSpan={11 + categories.length} className="py-10 text-center text-zinc-500">
+                <td colSpan={12 + categories.length} className="py-10 text-center text-zinc-500">
                   {categories.length === 0
                     ? "No enquiry department is assigned to you yet."
                     : search || activeFilters > 0
@@ -1067,6 +1165,14 @@ export default function EnquiriesPage() {
                     </td>
                     <td className="text-zinc-600 dark:text-zinc-300">{r.onboardedByName || "—"}</td>
                     <td className="text-zinc-600 dark:text-zinc-300">{fmtDate(r.createdAt)}</td>
+                    {/* The banks this enquiry went to; Add / Manage opens the farmer's banks (useRowLink ignores the button). */}
+                    <td>
+                      <BanksCell
+                        entries={r.banks ?? []}
+                        onEdit={(entryId) => setBanksFor({ id: r._id, entryId })}
+                        onAdd={() => setBanksFor({ id: r._id, adding: true })}
+                      />
+                    </td>
                     <td className={`pin-right pin-edge ${STATUS_COL}`}>
                       <div className="flex items-center gap-2">
                         <EnquiryStatusPill status={r.status ?? "in_progress"} followUpAt={r.followUpAt} />

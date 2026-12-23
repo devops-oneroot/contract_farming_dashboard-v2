@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ACCENTS } from "../../components/theme-toggle";
-import { AlertTriangle, Check, CheckCircle2, Clock, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
 
 import { api, type WhatsappReportInfo, type WhatsappReportSettings } from "../../lib/api";
 import { LoadingBlock } from "../../components/loading";
@@ -27,6 +27,12 @@ const STATUS_STYLE: Record<string, string> = {
   skipped: "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400",
 };
 
+/** Today as YYYY-MM-DD in India time, the report's timezone, whatever the browser's is. */
+const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+const fmtDay = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
 const fmtWhen = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "-";
 
@@ -41,6 +47,7 @@ export default function WhatsappReportPage() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testTo, setTestTo] = useState("");
+  const [testDay, setTestDay] = useState(todayIst);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Keyed "name-3" / "mobile-3" by the row's place in the list, plus "test".
@@ -111,14 +118,21 @@ export default function WhatsappReportPage() {
   const test = async () => {
     setError(null);
     setNotice(null);
-    if (!check({ test: mobileError(testTo, { required: false, label: "test mobile number" }) })) return;
+    const today = todayIst();
+    if (
+      !check({
+        test: mobileError(testTo, { required: false, label: "test mobile number" }),
+        testDay: !testDay ? "Pick a date" : testDay > today ? "Pick today or an earlier date" : null,
+      })
+    )
+      return;
     setTesting(true);
     try {
-      const r = await api.testWhatsappReport(testTo.trim() ? { mobile: testTo.trim() } : {});
+      const r = await api.testWhatsappReport({ ...(testTo.trim() ? { mobile: testTo.trim() } : {}), day: testDay });
       const sent = r.results.filter((x) => x.status === "sent").length;
       const failed = r.results.filter((x) => x.status !== "sent");
       if (failed.length) setError(`Not sent to ${failed.map((x) => `${local(x.to_number)} (${x.last_error || x.status})`).join(", ")}`);
-      if (sent) setNotice(`Test report for ${r.day} sent to ${sent} number${sent === 1 ? "" : "s"}${r.testMode ? ` (test mode: delivered to ${local(r.testMode)})` : ""}.`);
+      if (sent) setNotice(`Test report for ${fmtDay(r.day)} sent to ${sent} number${sent === 1 ? "" : "s"}${r.testMode ? ` (test mode: delivered to ${local(r.testMode)})` : ""}.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send");
@@ -282,9 +296,28 @@ export default function WhatsappReportPage() {
       </div>
 
       {/* Test */}
-      <div className="card flex flex-wrap items-end gap-3 p-4">
+      <div className="card flex flex-wrap items-start gap-3 p-4">
+        <label className="block w-44 text-sm">
+          <span className="mb-1 flex items-center gap-1.5 text-zinc-500">
+            <CalendarDays size={14} /> Report date
+          </span>
+          <input
+            type="date"
+            value={testDay}
+            max={todayIst()}
+            onChange={(e) => {
+              setTestDay(e.target.value);
+              clear("testDay");
+            }}
+            aria-invalid={!!errors.testDay}
+            className={field + red(errors.testDay)}
+          />
+          <FieldError message={errors.testDay} />
+        </label>
         <label className="block min-w-56 flex-1 text-sm">
-          <span className="mb-1 block text-zinc-500">Send a test now - today&apos;s report so far</span>
+          <span className="mb-1 block text-zinc-500">
+            Send a test now - {testDay === todayIst() ? "today's report so far" : `the report for ${testDay ? fmtDay(testDay) : "that day"}`}
+          </span>
           <input
             value={testTo}
             onChange={(e) => {
@@ -303,7 +336,7 @@ export default function WhatsappReportPage() {
           onClick={test}
           disabled={testing || !!s.blocked}
           title={s.blocked ?? undefined}
-          className="flex h-[38px] items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          className="mt-6 flex h-[38px] items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
         >
           <Send size={14} /> {testing ? "Sending…" : "Send test"}
         </button>
@@ -327,7 +360,7 @@ export default function WhatsappReportPage() {
               {info.recent.map((r) => (
                 <tr key={r.id}>
                   <td className="whitespace-nowrap">
-                    {new Date(`${r.day}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    {fmtDay(r.day)}
                     {r.test && <span className="ml-1.5 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">TEST</span>}
                   </td>
                   <td>

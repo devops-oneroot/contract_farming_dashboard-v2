@@ -2050,7 +2050,7 @@ export const api = {
   getWhatsappReport: () => json<WhatsappReportInfo>("/api/admin/whatsapp-report"),
   saveWhatsappReport: (settings: WhatsappReportSettings) =>
     json<{ settings: WhatsappReportSettings }>("/api/admin/whatsapp-report", { method: "PUT", body: JSON.stringify(settings) }),
-  /** Sends today's report so far now: to `mobile`, or to every saved number. */
+  /** Sends a day's report now (`day` YYYY-MM-DD, today or earlier; default today so far): to `mobile`, or to every saved number. */
   testWhatsappReport: (body: { mobile?: string; day?: string } = {}) =>
     json<{ day: string; testMode: string | null; results: { to_number: string; to_name: string; status: string; last_error: string }[] }>(
       "/api/admin/whatsapp-report/test",

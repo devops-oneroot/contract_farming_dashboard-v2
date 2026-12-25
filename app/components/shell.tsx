@@ -42,6 +42,7 @@ import {
   MessageSquareText,
   LayoutGrid,
   UsersRound,
+  Megaphone,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { ProfileMenu } from "./profile-menu";
@@ -79,6 +80,7 @@ const NAV_GROUPS: {
       { href: "/tele-calls", label: "Calls", icon: PhoneCall },
       { href: "/meetup-farmers", label: "Meetup Farmers", icon: UsersRound },
       { href: "/enquiries", label: "Enquiries", icon: MessageSquareText },
+      { href: "/meta-ads", label: "Meta Ads", icon: Megaphone },
     ],
   },
   {
@@ -160,6 +162,7 @@ const TITLES: Record<string, string> = {
   "/jobs": "Jobs · Website open roles",
   "/recordings": "Recordings · Voice notes from the field",
   "/leads": "Leads",
+  "/meta-ads": "Meta Ads · Live from Meta",
   "/feedbacks": "Feedbacks",
   "/tele-calls": "Calls",
   "/meetup-farmers": "Meetup Farmers · Call farmers from meetups",

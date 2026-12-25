@@ -212,9 +212,23 @@ export type PermAction = "view" | "add" | "edit" | "delete";
 /** Module -> the actions allowed in it. A module missing here cannot be opened. */
 export type Permissions = Record<string, PermAction[]>;
 
-/** A lead from markhet_leads: a place, with whether it was verified. */
+/** Where a lead or farmer came from (the Source column on the Leads page). */
+export type LeadSource = "digital_marketing" | "field_marketing" | "field_sales" | "markhet";
+export const LEAD_SOURCES: { value: LeadSource; label: string }[] = [
+  { value: "digital_marketing", label: "Digital Marketing" },
+  { value: "field_marketing", label: "Field Marketing" },
+  { value: "field_sales", label: "Field Sales" },
+  { value: "markhet", label: "Markhet" },
+];
+
+/**
+ * A row of the Leads page: a lead from markhet_leads (kind "lead") or a
+ * farmer (kind "farmer", _id is the farmer's id).
+ */
 export type Lead = {
   _id: string;
+  kind: "lead" | "farmer";
+  source: LeadSource;
   village: string;
   taluk: string;
   district: string;
@@ -396,7 +410,8 @@ export type LeadsPage = {
   places: { district: string; taluks: string[]; n: number }[];
   /** Villages within the chosen district / taluk, with lead counts. */
   villages?: { village: string; n: number }[];
-  totals: { all: number; verified: number };
+  /** Every row, whatever the filters: for the cards. */
+  totals: { all: number; leads: number; farmers: number; verified: number; bySource: Record<LeadSource, number> };
 };
 
 /** One role on the Roles page. */
@@ -2059,12 +2074,18 @@ export const api = {
   /** What each role can view, add, edit and delete in each module. */
   saveRolePermissions: (rolePermissions: Partial<Record<AdminRole, Permissions>>) =>
     json<RolesConfig>("/api/admin/roles", { method: "PUT", body: JSON.stringify({ rolePermissions }) }),
-  /** Leads (markhet_leads), one page at a time. */
-  listLeads: (params: { search?: string; district?: string; taluk?: string; village?: string; verified?: "yes" | "no"; from?: string; to?: string; page?: number; limit?: number }) => {
+  /** Leads (markhet_leads) and farmers, one page at a time. */
+  listLeads: (params: { search?: string; type?: "lead" | "farmer"; source?: LeadSource; district?: string; taluk?: string; village?: string; verified?: "yes" | "no"; from?: string; to?: string; page?: number; limit?: number }) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return json<LeadsPage>(`/api/leads?${q.toString()}`);
   },
+  /** Set where a lead or farmer came from (needs Edit on Leads). */
+  setLeadSource: (kind: "lead" | "farmer", id: string, source: LeadSource) =>
+    json<{ kind: string; id: string; source: LeadSource }>("/api/leads/source", {
+      method: "PATCH",
+      body: JSON.stringify({ kind, id, source }),
+    }),
   /** Telecalling: ring the telecaller's mobile, then the lead (Exotel, recorded). */
   placeTeleCall: (leadId: string) =>
     json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ leadId }) }),

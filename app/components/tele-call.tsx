@@ -41,6 +41,8 @@ const STATUS: Record<TeleCallStatus, { label: string; cls: string; live?: boolea
   failed: { label: "Failed", cls: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300" },
   canceled: { label: "Cancelled", cls: "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400" },
 };
+/** How a finished call ended, for the Call filter. */
+export const CALL_RESULTS = (["completed", "failed", "no_answer", "busy", "canceled"] as const).map((key) => ({ key, label: STATUS[key].label }));
 export const isLive = (s: TeleCallStatus) => !!STATUS[s]?.live;
 
 export function CallStatusPill({ status }: { status: TeleCallStatus }) {

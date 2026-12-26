@@ -222,12 +222,14 @@ export const LEAD_SOURCES: { value: LeadSource; label: string }[] = [
 ];
 
 /**
- * A row of the Leads page: a lead from markhet_leads (kind "lead") or a
- * farmer (kind "farmer", _id is the farmer's id).
+ * A row of the Leads page: a lead from markhet_leads (kind "lead"), a
+ * farmer (kind "farmer", _id is the farmer's id) or a Meta Ads lead (kind
+ * "meta", source always Digital Marketing, _id as on the Meta Ads page:
+ * "wa:<number>", "ig:<id>", "fb:<id>" or "inbox:<name>").
  */
 export type Lead = {
   _id: string;
-  kind: "lead" | "farmer";
+  kind: "lead" | "farmer" | "meta";
   source: LeadSource;
   village: string;
   taluk: string;
@@ -347,6 +349,8 @@ export type TeleCallsPage = {
   followUps: { overdue: number; today: number };
   /** Every district / taluk / village the calls reach, for the filters. */
   places?: LeadPlace[];
+  /** Everyone who has made a call, for the Telecaller filter. Missing on an older backend. */
+  telecallers?: { _id: string; name: string }[];
   page: number;
   limit: number;
   calling: { configured: boolean; missing: string[] };
@@ -411,7 +415,7 @@ export type LeadsPage = {
   /** Villages within the chosen district / taluk, with lead counts. */
   villages?: { village: string; n: number }[];
   /** Every row, whatever the filters: for the cards. */
-  totals: { all: number; leads: number; farmers: number; verified: number; bySource: Record<LeadSource, number> };
+  totals: { all: number; leads: number; farmers: number; meta?: number; verified: number; bySource: Record<LeadSource, number> };
 };
 
 /** One role on the Roles page. */
@@ -2074,8 +2078,8 @@ export const api = {
   /** What each role can view, add, edit and delete in each module. */
   saveRolePermissions: (rolePermissions: Partial<Record<AdminRole, Permissions>>) =>
     json<RolesConfig>("/api/admin/roles", { method: "PUT", body: JSON.stringify({ rolePermissions }) }),
-  /** Leads (markhet_leads) and farmers, one page at a time. */
-  listLeads: (params: { search?: string; type?: "lead" | "farmer"; source?: LeadSource; district?: string; taluk?: string; village?: string; verified?: "yes" | "no"; from?: string; to?: string; page?: number; limit?: number }) => {
+  /** Leads (markhet_leads), farmers and Meta Ads leads, one page at a time. */
+  listLeads: (params: { search?: string; type?: "lead" | "farmer" | "meta"; source?: LeadSource; district?: string; taluk?: string; village?: string; verified?: "yes" | "no"; from?: string; to?: string; page?: number; limit?: number }) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return json<LeadsPage>(`/api/leads?${q.toString()}`);
@@ -2089,6 +2093,9 @@ export const api = {
   /** Telecalling: ring the telecaller's mobile, then the lead (Exotel, recorded). */
   placeTeleCall: (leadId: string) =>
     json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ leadId }) }),
+  /** A Meta Ads lead on the Leads page, by its id (the server looks up the number). */
+  placeMetaLeadTeleCall: (metaLeadId: string) =>
+    json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ metaLeadId }) }),
   /** The top bar's dialer: a typed number, through Exotel like every other call. */
   placeDialedCall: (phone: string) =>
     json<{ call: TeleCall }>("/api/tele-calls", { method: "POST", body: JSON.stringify({ phone }) }),
@@ -2104,7 +2111,7 @@ export const api = {
     }>(`/api/tele-calls/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** Who a follow-up's Field executive dropdown starts on: who onboarded the farmer, by default. */
   teleCallExecutive: (id: string) => json<ExecutiveSuggestion>(`/api/tele-calls/${id}/executive`),
-  listTeleCalls: (params: { tab: TeleCallTab; search?: string; from?: string; to?: string; page?: number; limit?: number } & PlaceFilter) => {
+  listTeleCalls: (params: { tab: TeleCallTab; search?: string; status?: TeleCallStatus; telecaller?: string; from?: string; to?: string; page?: number; limit?: number } & PlaceFilter) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return json<TeleCallsPage>(`/api/tele-calls?${q.toString()}`);

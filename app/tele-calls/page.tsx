@@ -3,15 +3,17 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CalendarClock, History, MessageSquareText, Search } from "lucide-react";
 
-import { api, type PlaceFilter, type TeleCall, type TeleCallTab, type TeleCallsPage } from "../lib/api";
+import { api, type PlaceFilter, type TeleCall, type TeleCallStatus, type TeleCallTab, type TeleCallsPage } from "../lib/api";
 import { useDateRange } from "../lib/date-range";
 import { ScreenFilters } from "../components/date-range-filter";
 import { PlaceFilters } from "../components/place-filter";
 import { LoadingOverlay } from "../components/loading";
 import { AudioPlayer } from "../components/audio-player";
 import { Pagination } from "../components/pagination";
+import { Select } from "../components/ui";
 import { EnquiryFollowUpDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import {
+  CALL_RESULTS,
   CallStatusPill,
   OutcomePill,
   SatisfactionPill,
@@ -58,6 +60,9 @@ export default function TeleCallsPage() {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState<PlaceFilter>({});
+  /** How the call ended (Completed, Failed…) and who made it (their id). */
+  const [status, setStatus] = useState<"" | TeleCallStatus>("");
+  const [telecaller, setTelecaller] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [open, setOpen] = useState<TeleCall | null>(null);
   /** An enquiry follow-up opened from the Follow-up tab. */
@@ -79,7 +84,7 @@ export default function TeleCallsPage() {
     const t = setTimeout(() => {
       setLoading(true);
       api
-        .listTeleCalls({ tab, search: query || undefined, ...place, from: from || undefined, to: to || undefined, page, limit: PAGE_SIZE })
+        .listTeleCalls({ tab, search: query || undefined, status: status || undefined, telecaller: telecaller || undefined, ...place, from: from || undefined, to: to || undefined, page, limit: PAGE_SIZE })
         .then((r) => {
           setData(r);
           setError(null);
@@ -88,7 +93,7 @@ export default function TeleCallsPage() {
         .finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(t);
-  }, [tab, query, place, from, to, page, reloadKey]);
+  }, [tab, query, status, telecaller, place, from, to, page, reloadKey]);
 
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -108,9 +113,11 @@ export default function TeleCallsPage() {
           The tabs below are views, not filters, so they stay here. */}
       <ScreenFilters
         onClear={
-          query || placeOn
+          query || status || telecaller || placeOn
             ? () => {
                 setQuery("");
+                setStatus("");
+                setTelecaller("");
                 setPlace({});
                 setPage(1);
               }
@@ -132,6 +139,44 @@ export default function TeleCallsPage() {
               className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />
           </div>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Call</span>
+          <Select
+            aria-label="Call"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as "" | TeleCallStatus);
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">All calls</option>
+            {CALL_RESULTS.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Telecaller</span>
+          <Select
+            aria-label="Telecaller"
+            value={telecaller}
+            onChange={(e) => {
+              setTelecaller(e.target.value);
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">All telecallers</option>
+            {(data?.telecallers ?? []).map((t) => (
+              <option key={t._id} value={t._id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
         </div>
         <PlaceFilters
           places={data?.places ?? []}
@@ -202,7 +247,7 @@ export default function TeleCallsPage() {
               {!loading && rows.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-zinc-500">
-                    {placeOn || from || to || query
+                    {placeOn || from || to || query || status || telecaller
                       ? "No calls match these filters."
                       : tab === "followup" ? "No follow-ups set." : tab === "feedback" ? "No feedback noted yet." : "No calls yet. Call a lead from the Leads page."}
                   </td>

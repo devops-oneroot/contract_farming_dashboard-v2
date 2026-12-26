@@ -530,6 +530,8 @@ export default function MetaAdsPage() {
   const maxDaily = Math.max(1, ...(o?.daily || []).map((d) => d.leads));
   const q = search.trim().toLowerCase();
   const allLeads = leads?.leads || [];
+  // Leads that came from an ad (not plain inbox chats imported from Business Suite).
+  const adLeadCount = allLeads.filter((l) => l.campaignName !== "Inbox (no ad)").length;
   const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
   const campaignCounts = allLeads.reduce<Record<string, number>>((m, l) => {
     m[l.campaignName] = (m[l.campaignName] || 0) + 1;
@@ -661,15 +663,23 @@ export default function MetaAdsPage() {
               sub={`Lifetime ${money(o.account.lifetimeSpent, cur)}`}
               tint="bg-emerald-100 dark:bg-emerald-500/15"
             />
+            {/* Same number as the Leads table below (the people we have), with
+                Meta's own count of chats its ads started, and how many of those
+                we have no contact for yet (chats from before the webhook). */}
             <Kpi icon={<Megaphone size={16} className="text-brand-600" />} label="Leads"
-              value={count(t.leads)}
-              sub={`${count(t.formLeads)} form leads · ${count(t.chats)} chats started`}
+              value={ls ? count(ls.total) : count(t.leads)}
+              sub={
+                ls
+                  ? `Meta: ${count(t.leads)} from ads${t.leads > adLeadCount ? ` · ${count(t.leads - adLeadCount)} not in list yet` : ""}`
+                  : "Loading leads…"
+              }
               tint="bg-brand-100 dark:bg-brand-500/15"
             />
             <Kpi
               icon={<Target size={16} className="text-sky-600" />}
               label="Cost / Lead"
               value={t.leads ? money(t.costPerLead, cur, 2) : "—"}
+              sub={t.leads ? `spend ÷ ${count(t.leads)} chats from ads` : undefined}
               tint="bg-sky-100 dark:bg-sky-500/15"
             />
             <Kpi
@@ -717,11 +727,11 @@ export default function MetaAdsPage() {
         </>
       )}
 
-      {/* leads from lead forms */}
+      {/* leads: chats started from ads (and lead forms, if any) */}
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 px-5 py-3 dark:border-zinc-800">
           <h3 className="mr-auto text-sm font-semibold text-zinc-700 dark:text-zinc-200">
-            Lead form submissions {ls ? (filtersOn ? `(${leadRows.length} of ${ls.total})` : `(${ls.total})`) : ""}
+            Leads {ls ? (filtersOn ? `(${leadRows.length} of ${ls.total})` : `(${ls.total})`) : ""}
           </h3>
           <select value={leadFilter.campaign} onChange={(e) => setLF({ campaign: e.target.value, ad: "" })} className={`max-w-[240px] ${selectCls}`}>
             <option value="">All campaigns ({campaignList.length})</option>
@@ -841,7 +851,7 @@ export default function MetaAdsPage() {
               ? "No leads match these filters."
               : ls?.chats
                 ? `No leads in this period yet. Meta counted ${count(ls.chats)} chats started from the ads; chats appear here once they reach our WhatsApp webhook (from when it was connected).`
-                : "No lead form submissions in this period."}
+                : "No leads in this period."}
           </div>
         ) : (
           <div className="overflow-x-auto">

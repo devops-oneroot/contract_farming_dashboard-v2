@@ -18,7 +18,12 @@ export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group
     group: "Telecalling",
     hint: "View = leads and farmers list · Edit = change Source",
   },
-  feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"], group: "Telecalling" },
+  feedbacks: {
+    label: "Feedbacks",
+    hrefs: ["/feedbacks"],
+    group: "Telecalling",
+    hint: "View = feedback list · Edit = change a call's feedback",
+  },
   telecalls: { label: "Calls (Telecalling)", hrefs: ["/tele-calls"], group: "Telecalling" },
   // Not a page: whether this role may place calls (the dialer and every Call button).
   calling: {

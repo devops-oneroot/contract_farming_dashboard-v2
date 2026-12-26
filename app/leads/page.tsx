@@ -139,7 +139,7 @@ export default function LeadsPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const [type, setType] = useState<"" | "lead" | "farmer">("");
+  const [type, setType] = useState<"" | "lead" | "farmer" | "meta">("");
   const [source, setSource] = useState<"" | LeadSource>("");
   const [district, setDistrict] = useState("");
   const [taluk, setTaluk] = useState("");
@@ -193,7 +193,12 @@ export default function LeadsPage() {
     setCalling(l._id);
     setError(null);
     try {
-      const { call: c } = l.kind === "farmer" ? await api.placeFarmerTeleCall(l._id) : await api.placeTeleCall(l._id);
+      const { call: c } =
+        l.kind === "farmer"
+          ? await api.placeFarmerTeleCall(l._id)
+          : l.kind === "meta"
+            ? await api.placeMetaLeadTeleCall(l._id)
+            : await api.placeTeleCall(l._id);
       setActive(c);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not place the call");
@@ -252,12 +257,13 @@ export default function LeadsPage() {
           <Select
             aria-label="Type"
             value={type}
-            onChange={(e) => applyFilter(setType)(e.target.value as "" | "lead" | "farmer")}
+            onChange={(e) => applyFilter(setType)(e.target.value as "" | "lead" | "farmer" | "meta")}
             className="w-full"
           >
-            <option value="">Leads and farmers</option>
+            <option value="">All (leads, farmers, Meta Ads)</option>
             <option value="lead">Leads ({num(totals?.leads ?? 0)})</option>
             <option value="farmer">Farmers ({num(totals?.farmers ?? 0)})</option>
+            {totals?.meta ? <option value="meta">Meta Ads ({num(totals.meta)})</option> : null}
           </Select>
         </div>
         <div className="filter-field">

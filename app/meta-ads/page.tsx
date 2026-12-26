@@ -434,6 +434,10 @@ function FollowUpModal({ lead, onClose, onSaved }: { lead: MetaAdsLead; onClose:
   );
 }
 
+/** A lead's platform as people say it (ig_messenger = imported from the Business Suite inbox, channel unknown). */
+const PLATFORM_LABEL: Record<string, string> = { fb: "Facebook", ig: "Instagram", whatsapp: "WhatsApp", ig_messenger: "Instagram / Messenger" };
+const platformLabel = (p: string) => PLATFORM_LABEL[p] || p;
+
 const NO_FILTER = { campaign: "", ad: "", platform: "", exec: "", followUp: "", stage: "", budget: "" };
 
 export default function MetaAdsPage() {
@@ -779,7 +783,7 @@ export default function MetaAdsPage() {
               <option value="">All platforms</option>
               {platformOptions.map((p) => (
                 <option key={p} value={p}>
-                  {p === "fb" ? "Facebook" : p === "ig" ? "Instagram" : p === "whatsapp" ? "WhatsApp" : p}
+                  {platformLabel(p)}
                 </option>
               ))}
             </select>
@@ -866,7 +870,7 @@ export default function MetaAdsPage() {
                     >
                       <td className="whitespace-nowrap px-5 py-3 text-zinc-600 dark:text-zinc-300">
                         {formatDateTime(l.createdAt)}
-                        {l.platform && <div className="text-xs uppercase text-zinc-400">{l.platform}</div>}
+                        {l.platform && <div className="text-xs uppercase text-zinc-400">{platformLabel(l.platform)}</div>}
                       </td>
                       <td className="px-5 py-3 font-medium text-zinc-800 dark:text-zinc-100">{l.name || "—"}</td>
                       <td className="whitespace-nowrap px-5 py-3">

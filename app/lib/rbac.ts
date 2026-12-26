@@ -12,8 +12,18 @@ import type { Admin, AdminRole, PermAction, RoleColor } from "./api";
  */
 export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group: string; hint?: string }> = {
   dashboard: { label: "Dashboard", hrefs: ["/"], group: "Dashboard" },
-  leads: { label: "Leads", hrefs: ["/leads"], group: "Telecalling" },
-  feedbacks: { label: "Feedbacks", hrefs: ["/feedbacks"], group: "Telecalling" },
+  leads: {
+    label: "Leads",
+    hrefs: ["/leads"],
+    group: "Telecalling",
+    hint: "View = leads and farmers list · Edit = change Source",
+  },
+  feedbacks: {
+    label: "Feedbacks",
+    hrefs: ["/feedbacks"],
+    group: "Telecalling",
+    hint: "View = feedback list · Edit = change a call's feedback",
+  },
   telecalls: { label: "Calls (Telecalling)", hrefs: ["/tele-calls"], group: "Telecalling" },
   // Not a page: whether this role may place calls (the dialer and every Call button).
   calling: {
@@ -24,6 +34,12 @@ export const MODULE_INFO: Record<string, { label: string; hrefs: string[]; group
   },
   meetup_farmers: { label: "Meetup Farmers", hrefs: ["/meetup-farmers"], group: "Telecalling" },
   enquiries: { label: "Enquiries", hrefs: ["/enquiries"], group: "Telecalling" },
+  meta_ads: {
+    label: "Meta Ads",
+    hrefs: ["/meta-ads"],
+    group: "Telecalling",
+    hint: "View = ad spend and leads from Meta · Edit = save follow-ups",
+  },
   farmers: { label: "Farmers", hrefs: ["/farmers"], group: "People" },
   fpos: { label: "FPOs", hrefs: ["/fpos"], group: "People" },
   agronomists: { label: "Agronomists", hrefs: ["/agronomists"], group: "People" },

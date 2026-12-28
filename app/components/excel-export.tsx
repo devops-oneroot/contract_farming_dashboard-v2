@@ -18,6 +18,13 @@ export type ExportColumn<T> = {
 
 const STORE = "oneroot_export_cols:";
 
+/**
+ * A time as the sheet should show it. The writer puts down UTC, which in India
+ * is the day before for anything until 05:30, so shift it to read as local time.
+ * Done here for every download: columns return the real time, unshifted.
+ */
+const sheetTime = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000);
+
 /** A spreadsheet mark in Excel green, so the button reads as "Excel" without the word. */
 function ExcelIcon({ size = 16 }: { size?: number }) {
   return (
@@ -67,6 +74,7 @@ export function ExcelExport<T>({
   label = "Download",
   className,
   compact = false,
+  scope,
 }: {
   id: string;
   fileName: string;
@@ -77,6 +85,8 @@ export function ExcelExport<T>({
   className?: string;
   /** The filter bar's small "⬇ Excel" button (DOWNLOAD_BTN), not the full one. */
   compact?: boolean;
+  /** What the file will hold, shown in the dialog: "1 Dec – 28 Dec · 45 farmers". */
+  scope?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -117,7 +127,7 @@ export function ExcelExport<T>({
       const body: SheetData = data.map((r) =>
         cols.map((c) => {
           const v = c.value(r);
-          if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : { value: v, format: "dd/mm/yyyy hh:mm" };
+          if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : { value: sheetTime(v), format: "dd/mm/yyyy hh:mm" };
           return v === undefined || v === null || v === "" ? null : { value: v };
         })
       );
@@ -172,6 +182,7 @@ export function ExcelExport<T>({
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold">Download Excel</h2>
                 <p className="text-xs text-zinc-500">Tick the columns you want. The current filters apply.</p>
+                {scope && <p className="mt-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{scope}</p>}
               </div>
               <button
                 onClick={() => setOpen(false)}

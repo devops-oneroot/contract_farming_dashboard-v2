@@ -17,8 +17,8 @@ function fmtDay(day: string, withYear = false) {
   });
 }
 
-/** The range in words, for the Date label. */
-function describe(from: string, to: string) {
+/** The range in words, e.g. for a download's dialog. */
+export function describe(from: string, to: string) {
   if (!from && !to) return "All dates";
   if (from && to && from === to) {
     const [y, m, d] = from.split("-").map(Number);

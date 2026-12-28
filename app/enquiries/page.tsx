@@ -16,10 +16,10 @@ import {
   type TeleCall,
   type TeleCallStatus,
 } from "../lib/api";
-import { EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
+import { ENQUIRY_STATUS, EnquiryStatusDialog, EnquiryStatusPill } from "../components/enquiry-status";
 import { EnquiryCallDialog, lastCallFrom } from "../components/enquiry-call";
 import { BankDialog } from "../components/enquiry-bank";
-import { BANK_STATUSES, BanksCell, FarmerBanksDialog } from "../components/enquiry-farmer-banks";
+import { BANK_STATUSES, BanksCell, FarmerBanksDialog, statusLabel } from "../components/enquiry-farmer-banks";
 import { fmtDuration, fmtWhen as fmtCallWhen, LastCalledBy } from "../components/tele-call";
 import { useRowLink } from "../components/row-link";
 import { useAuth } from "../lib/auth";
@@ -27,8 +27,11 @@ import { canDo } from "../lib/rbac";
 import { Loader, LoadingOverlay } from "../components/loading";
 import { Pagination, usePaged } from "../components/pagination";
 import { Select } from "../components/ui";
-import { ScreenFilters } from "../components/date-range-filter";
-import { DopList, fmtDop } from "../components/dop-list";
+import { inDateRange, ScreenFilters } from "../components/date-range-filter";
+import { describe } from "../components/top-filter-bar";
+import { ExcelExport, type ExportColumn } from "../components/excel-export";
+import { useDateRange } from "../lib/date-range";
+import { DopList, dopText, fmtDop } from "../components/dop-list";
 
 const PAGE_SIZE = 20;
 
@@ -632,6 +635,68 @@ const SAID_YES: Record<EnquiryCategory, (e: EnquiryAnswers) => boolean> = {
 };
 
 /**
+ * The day an enquiry counts on: when it was last recorded, or (saved before
+ * the app kept that) when the farmer was added.
+ */
+const enquiryDate = (r: EnquiryRow) => r.enquiryAt ?? r.createdAt;
+
+const when = (iso?: string | null) => (iso ? new Date(iso) : null);
+
+/** One department's answer as text: "Yes: Rotavators, Mulcher", "No", or blank when not asked. */
+function answerText(e: EnquiryAnswers, cat: EnquiryCategory) {
+  const items =
+    cat === "tractor"
+      ? e.implements.map((k) => IMPLEMENTS[k] ?? k)
+      : cat === "drip"
+        ? e.dripParts.map((k) => DRIP_PARTS[k] ?? k)
+        : [];
+  if (SAID_YES[cat](e)) return items.length ? `Yes: ${items.join(", ")}` : "Yes";
+  const answer = {
+    tractor: e.tractorImplements,
+    drip: e.dripIrrigation,
+    insurance: e.insurance,
+    kcc: e.kccLowCost,
+    chemicals: e.chemicals,
+    banana: e.bananaTissueCulture,
+  }[cat];
+  return answer === false ? "No" : "";
+}
+
+/** A line per bank, in the same order in every bank column. */
+const bankLines = (r: EnquiryRow, pick: (b: EnquiryBankEntry) => string) =>
+  (r.banks ?? []).map((b) => `${b.bankName}: ${pick(b) || "-"}`).join("; ");
+
+/** Every column an enquiries download can carry; only the departments this account handles. */
+const exportColumns = (categories: EnquiryCategory[]): ExportColumn<EnquiryRow>[] => [
+  { key: "name", label: "Farmer", value: (r) => r.name },
+  { key: "mobile", label: "Mobile", value: (r) => r.mobile },
+  { key: "enquiryDate", label: "Enquiry date", value: (r) => when(enquiryDate(r)) },
+  { key: "village", label: "Village", value: (r) => r.village },
+  { key: "taluk", label: "Taluk", value: (r) => r.taluk },
+  { key: "district", label: "District", value: (r) => r.district },
+  { key: "crops", label: "Crops", value: (r) => r.crops.map((c) => cropLabel(c.name)).join(", ") },
+  { key: "dop", label: "D.O.P (date of planting)", value: (r) => dopText(r.crops.map((c) => ({ name: c.name, dop: c.dop ?? null }))) },
+  { key: "acres", label: "Land (acres)", value: (r) => r.acres },
+  ...categories.map((c) => ({ key: `dept_${c}`, label: LABEL[c], value: (r: EnquiryRow) => answerText(r.enquiry, c) })),
+  { key: "enquiryBy", label: "Enquiry by", value: (r) => r.enquiryByName },
+  { key: "assignedTo", label: "Assigned to", value: (r) => (r.assignedTo ?? []).map((a) => a.label).join(", ") },
+  { key: "onboardedBy", label: "Onboarded by", value: (r) => r.onboardedByName },
+  { key: "createdAt", label: "Onboarded on", value: (r) => when(r.createdAt) },
+  { key: "banks", label: "Banks and status", value: (r) => bankLines(r, (b) => statusLabel(b.status)) },
+  { key: "bankRefs", label: "Bank ref. IDs", value: (r) => bankLines(r, (b) => b.bankRef) },
+  { key: "bankNotes", label: "Bank remarks", value: (r) => bankLines(r, (b) => b.notes) },
+  { key: "status", label: "Status", value: (r) => ENQUIRY_STATUS[r.status ?? "in_progress"]?.label ?? r.status },
+  { key: "statusReason", label: "Status reason", value: (r) => r.statusReason || r.followUpReason },
+  { key: "followUpAt", label: "Follow-up date", value: (r) => when(r.followUpAt) },
+  { key: "statusBy", label: "Status set by", value: (r) => r.statusBy },
+  { key: "statusAt", label: "Status set on", value: (r) => when(r.statusAt) },
+  { key: "lastCallAt", label: "Last call", value: (r) => when(r.lastCall?.at) },
+  { key: "lastCallStatus", label: "Last call status", value: (r) => (r.lastCall ? (CALL_LABEL[r.lastCall.status] ?? r.lastCall.status) : "") },
+  { key: "lastCallBy", label: "Last called by", value: (r) => r.lastCall?.by },
+  { key: "callCount", label: "Calls made", value: (r) => r.callCount ?? 0 },
+];
+
+/**
  * Enquiries - farmers who said Yes to an enquiry department (tractor
  * implements, drip irrigation, insurance, KCC low cost). Each user sees the
  * departments assigned to them; the Super admin sees all.
@@ -765,7 +830,9 @@ export default function EnquiriesPage() {
     };
   }, [search, reloadKey]);
 
-  // Filters, all applied in the browser over the loaded rows.
+  // Filters, all applied in the browser over the loaded rows. The dates are the
+  // shared range from the bar under the top bar.
+  const { from, to } = useDateRange();
   const [dept, setDept] = useState<"" | EnquiryCategory>("");
   const [district, setDistrict] = useState("");
   const [taluk, setTaluk] = useState("");
@@ -800,6 +867,7 @@ export default function EnquiriesPage() {
   const filtered = useMemo(
     () =>
       rows.filter((r) => {
+        if (!inDateRange(enquiryDate(r), from, to)) return false;
         if (dept && !SAID_YES[dept](r.enquiry)) return false;
         if (district && r.district !== district) return false;
         if (activeTaluk && r.taluk !== activeTaluk) return false;
@@ -817,8 +885,15 @@ export default function EnquiriesPage() {
           return false;
         return true;
       }),
-    [rows, dept, district, activeTaluk, crop, assign, bankFilter, bankStatus]
+    [rows, from, to, dept, district, activeTaluk, crop, assign, bankFilter, bankStatus]
   );
+
+  // The department cards count the same dates as the table.
+  const datedSummary = useMemo(
+    () => summaryRows.filter((r) => inDateRange(enquiryDate(r), from, to)),
+    [summaryRows, from, to]
+  );
+  const columns = useMemo(() => exportColumns(categories), [categories]);
 
   const activeFilters = [dept, district, activeTaluk, crop, assign, bankFilter, bankStatus].filter(Boolean).length;
   // What the bar's one Clear filter resets on this screen, the search included.
@@ -833,7 +908,7 @@ export default function EnquiriesPage() {
     setBankStatus("");
   };
 
-  const filterKey = `${search}|${dept}|${district}|${activeTaluk}|${crop}|${assign}|${bankFilter}|${bankStatus}`;
+  const filterKey = `${from}|${to}|${search}|${dept}|${district}|${activeTaluk}|${crop}|${assign}|${bankFilter}|${bankStatus}`;
   const { pageItems, pager, total } = usePaged(filtered, PAGE_SIZE, filterKey);
 
   // A notification clicked while already on this page: open that farmer's history.
@@ -912,7 +987,7 @@ export default function EnquiriesPage() {
         </p>
       )}
 
-      <DepartmentSummary rows={summaryRows} categories={categories} active={dept} onPick={setDept} />
+      <DepartmentSummary rows={datedSummary} categories={categories} active={dept} onPick={setDept} />
 
       {/* Search + filters on every dimension, in the bar under the top bar (a portal). */}
       <ScreenFilters onClear={search || activeFilters > 0 ? clearFilters : undefined}>
@@ -1025,6 +1100,20 @@ export default function EnquiriesPage() {
             options={[{ value: "", label: "Any status" }, ...BANK_STATUSES.map((s) => ({ value: s.key, label: s.label }))]}
           />
         </div>
+        {/* Exactly the farmers the dates and filters leave, on every page of the table. */}
+        <div className="filter-field w-fit">
+          <span className="filter-label invisible" aria-hidden>
+            Export
+          </span>
+          <ExcelExport
+            id="enquiries"
+            fileName="enquiries"
+            columns={columns}
+            rows={() => filtered}
+            scope={`${describe(from, to)} · ${filtered.length} ${filtered.length === 1 ? "farmer" : "farmers"}`}
+            compact
+          />
+        </div>
         {canAssign && (
           <div className="flex shrink-0 justify-end gap-2 ml-auto">
             <button
@@ -1074,7 +1163,7 @@ export default function EnquiriesPage() {
               <th>Enquiry by</th>
               <th>Assigned to</th>
               <th>Onboarded by</th>
-              <th>Date</th>
+              <th>Onboarded on</th>
               <th>Banks · Status · Ref. ID · Remarks</th>
               <th className={`pin-right pin-edge ${STATUS_COL}`}>Status</th>
               <th className={`pin-right ${CALL_COL}`}>Call</th>
@@ -1088,7 +1177,9 @@ export default function EnquiriesPage() {
                     ? "No enquiry department is assigned to you yet."
                     : search || activeFilters > 0
                       ? "No enquiries match these filters."
-                      : "No farmer enquiries yet."}
+                      : from || to
+                        ? "No enquiries on these dates. Pick other dates above, or clear them to see all."
+                        : "No farmer enquiries yet."}
                 </td>
               </tr>
             ) : (

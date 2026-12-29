@@ -83,7 +83,7 @@ export default function AccountPage() {
   const roleOf = (key?: string) => roleList.find((r) => r.key === (key ?? "admin"));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       {/* The role cards (people per role, modules) live on Roles & Access now. */}
       {error &&<p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40">{error}</p>}
       {notice && (

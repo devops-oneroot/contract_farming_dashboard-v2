@@ -199,7 +199,7 @@ export default function FieldUsersPage() {
   const allCount = ROLES.reduce((n, r) => n + (counts[r] ?? 0), 0);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="space-y-5">
       {/* Live users per role; a tile filters the table. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {([["", "All users", allCount] as const, ...ROLES.map((r) => [r, ROLE_INFO[r].plural, counts[r] ?? 0] as const)]).map(

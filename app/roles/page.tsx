@@ -113,7 +113,7 @@ export default function RolesPage() {
   const accessRole = config.roles.find((r) => r.key === accessKey) ?? null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-2 text-sm font-medium">
           <ShieldCheck size={16} className="text-brand-600" />

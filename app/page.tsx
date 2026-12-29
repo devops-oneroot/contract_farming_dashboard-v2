@@ -329,7 +329,7 @@ export default function Home() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
+    <div className="space-y-7">
       {/* Welcome hero */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 text-white shadow-lg shadow-brand-500/20 sm:p-4">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />

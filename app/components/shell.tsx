@@ -600,7 +600,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
               screen and only the table scrolls (see globals.css). */}
           {/* pb-24 below lg: room under the last row and the pager, so the
               floating dialer button never covers them. */}
-          <div className="page-frame mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-2 pb-24 lg:pb-2">
+          <div className="page-frame flex min-h-full w-full flex-col p-2 pb-24 lg:pb-2">
             {/* Page title on phones, where the top bar shows the logo instead */}
             <div className="mb-3 sm:hidden">
               {crumb ? <p className="text-[11px] font-medium text-zinc-400">{crumb.group}</p> : null}

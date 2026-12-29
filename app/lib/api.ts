@@ -2275,14 +2275,19 @@ export const api = {
     name: string;
     mobile: string;
     agronomistId?: string | null;
-    crop?: string;
-    variety?: string;
-    /**
-     * "contract" or "regular". Anything else is read as contract by the server,
-     * matching the crop schema's own default.
-     */
-    farmingType?: string;
-    dop?: string | null;
+    /** The crops they grow, if known. Each needs its planting date (`dop`). */
+    crops?: {
+      name: string;
+      variety?: string;
+      /**
+       * "contract" or "regular". Anything else is read as contract by the
+       * server, matching the crop schema's own default.
+       */
+      farmingType?: string;
+      dop: string;
+      /** In acres. */
+      area?: number | null;
+    }[];
     /** yyyy-mm-dd — the day the assigned agronomist should visit. */
     visitDate?: string | null;
     /**

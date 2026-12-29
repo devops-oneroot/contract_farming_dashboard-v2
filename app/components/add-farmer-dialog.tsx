@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Mic, X } from "lucide-react";
+import { Mic, Plus, Trash2, X } from "lucide-react";
 
 import { api, type CatalogCrop, type Person } from "../lib/api";
 import { EMPTY_LOCATION, type FarmLocation, FarmLocationPicker } from "./farm-location-picker";
@@ -10,13 +10,33 @@ import { Select } from "./ui";
 import { FieldError } from "./field-error";
 import { useFieldErrors } from "../lib/use-field-errors";
 import { blankEnquiry, EnquiryFields, enquiryMissing, Req } from "./enquiry-fields";
-import { asMobile, asName, asShortText, LIMITS, MOBILE_DIGITS, mobileError, mobileHint, nameError } from "../lib/validation";
+import {
+  asDecimal,
+  asMobile,
+  asName,
+  asShortText,
+  LIMITS,
+  MOBILE_DIGITS,
+  mobileError,
+  mobileHint,
+  nameError,
+  numberError,
+} from "../lib/validation";
 
 /** Red border on a field that has an error message under it. */
 const red = (on: unknown) => (on ? " border-red-500!" : "");
 
 /** Every control in the dialog, so none can drift from the others. */
 const FIELD = "w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700";
+
+/** The server's limit too. */
+const MAX_CROPS = 20;
+
+/** One crop being added; `key` only tells the rows apart. */
+type CropRow = { key: number; name: string; variety: string; farmingType: string; dop: string; area: string };
+let cropSeq = 1;
+/** Contract by default, as in the crop schema, which treats anything else as contract. */
+const newCrop = (): CropRow => ({ key: cropSeq++, name: "", variety: "", farmingType: "contract", dop: "", area: "" });
 
 /** A labelled cell of the form grid, with an optional note under the control. */
 function Field({
@@ -76,12 +96,11 @@ export function AddFarmerDialog({
     // from <input type="date">. Not the same as `dop`, which is the crop's
     // planting date.
     visitDate: "",
-    crop: "",
-    variety: "",
-    /** Matches the crop schema's default, which treats anything else as contract. */
-    farmingType: "contract",
-    dop: "",
   });
+  /** What they grow, one row each. A row with no crop picked is left out. */
+  const [crops, setCrops] = useState<CropRow[]>(() => [newCrop()]);
+  const setCrop = (key: number, patch: Partial<CropRow>) =>
+    setCrops((list) => list.map((c) => (c.key === key ? { ...c, ...patch } : c)));
   /** Where the farm is - State > District > Taluk > Village, picked not typed. */
   const [location, setLocation] = useState<FarmLocation>(EMPTY_LOCATION);
   /** The farm's GPS point, optional - both or neither. */
@@ -91,18 +110,21 @@ export function AddFarmerDialog({
   const [enquiryError, setEnquiryError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const { errors, check, clear, set } = useFieldErrors<"name" | "mobile" | "dop" | "coords">();
-
-  // Varieties offered depend on which catalog crop is picked.
-  const varieties = catalog.find((c) => c.name === form.crop)?.varieties ?? [];
+  const { errors, check, clear, set } = useFieldErrors<"name" | "mobile" | "coords" | `dop${number}` | `area${number}`>();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const picked = crops.filter((c) => c.name);
     const ok = check({
       name: nameError(form.name, { label: "farmer's name" }),
       mobile: mobileError(form.mobile),
       // A crop needs its planting date - the server refuses one without.
-      dop: form.crop && !form.dop && `Please enter the date of planting (D.O.P) for ${form.crop}.`,
+      ...Object.fromEntries(
+        picked.flatMap((c) => [
+          [`dop${c.key}`, !c.dop && `Please enter the date of planting (D.O.P) for ${c.name}.`],
+          [`area${c.key}`, numberError(c.area, { required: false, label: "area (acres)", max: 10000 })],
+        ])
+      ),
       coords: latLngError(coords),
     });
     const enquiryGap = enquiryMissing(enquiry);
@@ -122,10 +144,13 @@ export function AddFarmerDialog({
         // Meaningless without someone to do the visiting, so it only goes up
         // when an agronomist was actually picked.
         visitDate: (form.agronomistId && form.visitDate) || null,
-        crop: form.crop || undefined,
-        variety: form.variety || undefined,
-        farmingType: form.farmingType,
-        dop: form.dop || null,
+        crops: picked.map((c) => ({
+          name: c.name,
+          variety: c.variety.trim() || undefined,
+          farmingType: c.farmingType,
+          dop: c.dop,
+          area: c.area ? Number(c.area) : null,
+        })),
         // Only once something below state is chosen: a state on its own - and
         // it is filled in for you when there is only one - says nothing about
         // where the farm is.
@@ -259,96 +284,149 @@ export function AddFarmerDialog({
         </div>
 
         <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-          <p className="mb-3 text-sm font-medium">First crop (optional)</p>
+          <p className="text-sm font-medium">Crops (optional)</p>
+          <p className="mb-3 text-xs text-zinc-500">Add every crop the farmer grows, each with its own acres and planting date.</p>
 
-          <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-            <Field label="Crop">
-              <Select
-                value={form.crop}
-                onChange={(e) =>
-                  // Varieties belong to a crop, so clear the old one on change.
-                  setForm((f) => ({ ...f, crop: e.target.value, variety: "" }))
-                }
-                className={FIELD}
-              >
-                <option value="">— No crop yet —</option>
-                {catalog.map((c) => (
-                  <option key={c._id} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+          <div className="space-y-3">
+            {crops.map((c, i) => {
+              // Varieties offered depend on which catalog crop is picked.
+              const varieties = catalog.find((x) => x.name === c.name)?.varieties ?? [];
+              const areaErr = errors[`area${c.key}`];
+              const dopErr = errors[`dop${c.key}`];
+              return (
+                <div key={c.key} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                  <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Crop {i + 1}</span>
+                    {crops.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => setCrops((list) => list.filter((x) => x.key !== c.key))}
+                        className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-900"
+                        title="Remove this crop"
+                        aria-label={`Remove crop ${i + 1}`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    ) : null}
+                  </div>
 
-            {form.crop ? (
-              <>
-                {/* Asked before variety and planting date, because it
-                    decides what those mean: a contract crop is worked to a
-                    Package of Practices counted from the D.O.P, a regular
-                    one is not. */}
-                <Field label="Farming type">
-                  <Select
-                    value={form.farmingType}
-                    onChange={(e) => setForm((f) => ({ ...f, farmingType: e.target.value }))}
-                    className={FIELD}
-                  >
-                    <option value="contract">Contract farming</option>
-                    <option value="regular">Regular farming</option>
-                  </Select>
-                </Field>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+                    <Field label="Crop">
+                      <Select
+                        value={c.name}
+                        // Varieties belong to a crop, so clear the old one on change.
+                        onChange={(e) => setCrop(c.key, { name: e.target.value, variety: "" })}
+                        className={FIELD}
+                      >
+                        <option value="">— No crop yet —</option>
+                        {catalog.map((x) => (
+                          <option key={x._id} value={x.name}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
 
-                <Field label="Variety">
-                  {varieties.length > 0 ? (
-                    <Select
-                      value={form.variety}
-                      onChange={(e) => setForm((f) => ({ ...f, variety: e.target.value }))}
-                      className={FIELD}
-                    >
-                      <option value="">— Any —</option>
-                      {varieties.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </Select>
-                  ) : (
-                    <input
-                      value={form.variety}
-                      onChange={(e) => setForm((f) => ({ ...f, variety: asShortText(e.target.value) }))}
-                      maxLength={LIMITS.shortText}
-                      placeholder="Variety name"
-                      className={FIELD}
-                    />
-                  )}
-                </Field>
+                    {c.name ? (
+                      <>
+                        <Field label="Area (acres)">
+                          <input
+                            value={c.area}
+                            onChange={(e) => {
+                              setCrop(c.key, { area: asDecimal(e.target.value, { int: 5, dp: 2 }) });
+                              clear(`area${c.key}`);
+                            }}
+                            inputMode="decimal"
+                            placeholder="e.g. 2.5"
+                            aria-label={`Area in acres for crop ${i + 1}`}
+                            aria-invalid={!!areaErr}
+                            className={FIELD + red(areaErr)}
+                          />
+                          <FieldError message={areaErr} />
+                        </Field>
 
-                {/* Mandatory for both farming types, as in the app and on
-                    the server: a contract crop's schedule counts from it,
-                    and a regular crop's planting date is tracked too. */}
-                <Field
-                  label="Date of planting (D.O.P)"
-                  required
-                  hint={
-                    form.farmingType === "contract"
-                      ? "Required. The Package of Practices schedule is counted from this date."
-                      : "Required. When the crop was actually sown."
-                  }
-                >
-                  <input
-                    type="date"
-                    // No upper limit: a planned planting can be booked ahead.
-                    value={form.dop}
-                    onChange={(e) => {
-                      setForm((f) => ({ ...f, dop: e.target.value }));
-                      clear("dop");
-                    }}
-                    aria-invalid={!!errors.dop}
-                    className={FIELD + red(errors.dop)}
-                  />
-                  <FieldError message={errors.dop} />
-                </Field>
-              </>
-            ) : null}
+                        {/* Asked before variety and planting date, because it
+                            decides what those mean: a contract crop is worked to a
+                            Package of Practices counted from the D.O.P, a regular
+                            one is not. */}
+                        <Field label="Farming type">
+                          <Select
+                            value={c.farmingType}
+                            onChange={(e) => setCrop(c.key, { farmingType: e.target.value })}
+                            className={FIELD}
+                          >
+                            <option value="contract">Contract farming</option>
+                            <option value="regular">Regular farming</option>
+                          </Select>
+                        </Field>
+
+                        <Field label="Variety">
+                          {varieties.length > 0 ? (
+                            <Select
+                              value={c.variety}
+                              onChange={(e) => setCrop(c.key, { variety: e.target.value })}
+                              className={FIELD}
+                            >
+                              <option value="">— Any —</option>
+                              {varieties.map((v) => (
+                                <option key={v} value={v}>
+                                  {v}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <input
+                              value={c.variety}
+                              onChange={(e) => setCrop(c.key, { variety: asShortText(e.target.value) })}
+                              maxLength={LIMITS.shortText}
+                              placeholder="Variety name"
+                              className={FIELD}
+                            />
+                          )}
+                        </Field>
+
+                        {/* Mandatory for both farming types, as in the app and on
+                            the server: a contract crop's schedule counts from it,
+                            and a regular crop's planting date is tracked too. */}
+                        <Field
+                          label="Date of planting (D.O.P)"
+                          required
+                          hint={
+                            c.farmingType === "contract"
+                              ? "Required. The Package of Practices schedule is counted from this date."
+                              : "Required. When the crop was actually sown."
+                          }
+                        >
+                          <input
+                            type="date"
+                            // No upper limit: a planned planting can be booked ahead.
+                            value={c.dop}
+                            onChange={(e) => {
+                              setCrop(c.key, { dop: e.target.value });
+                              clear(`dop${c.key}`);
+                            }}
+                            aria-label={`Date of planting for crop ${i + 1}`}
+                            aria-invalid={!!dopErr}
+                            className={FIELD + red(dopErr)}
+                          />
+                          <FieldError message={dopErr} />
+                        </Field>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setCrops((list) => [...list, newCrop()])}
+              // One blank crop at a time: fill it before adding the next.
+              disabled={crops.some((c) => !c.name) || crops.length >= MAX_CROPS}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 py-2.5 text-sm font-medium text-zinc-600 hover:border-brand-400 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300"
+            >
+              <Plus size={15} /> Add another crop
+            </button>
           </div>
         </div>
 

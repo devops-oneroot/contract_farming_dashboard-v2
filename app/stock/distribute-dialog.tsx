@@ -16,7 +16,7 @@ let seq = 1;
 const newRow = (): Row => ({ key: seq++, staff: "", lines: [newDraft()] });
 
 /**
- * Allocate from one distribution warehouse to several salespeople at once - a
+ * Allocate from one warehouse to several salespeople at once - a
  * card per person, each with one or more products.
  *
  * Only what the warehouse holds is offered, and what one person is given comes
@@ -24,10 +24,13 @@ const newRow = (): Row => ({ key: seq++, staff: "", lines: [newDraft()] });
  * other cards. The server checks the total again, under a lock.
  */
 export function DistributeDialog({
+  warehouse,
   staff,
   onClose,
   onSaved,
 }: {
+  /** The warehouse to start on; any other with stock can still be picked. */
+  warehouse?: string;
   staff: { _id: string; name: string; mobile: string }[];
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -40,9 +43,14 @@ export function DistributeDialog({
       .then(setStore)
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load stock"));
   }, []);
-  const dists = useMemo(() => (store?.warehouses ?? []).filter((w) => w.active && w.kind === "distribution"), [store]);
-  const [whPick, setWhPick] = useState("");
-  const wh = dists.find((w) => w._id === whPick) ?? dists.find((w) => w.totals.units > 0) ?? dists[0] ?? null;
+  const whs = useMemo(() => (store?.warehouses ?? []).filter((w) => w.active), [store]);
+  const [whPick, setWhPick] = useState(warehouse ?? "");
+  const wh =
+    whs.find((w) => w._id === whPick) ??
+    whs.find((w) => w.kind === "distribution" && w.totals.units > 0) ??
+    whs.find((w) => w.totals.units > 0) ??
+    whs[0] ??
+    null;
   const options = useMemo(() => (wh && store ? lineOptions(store.lines, (l) => l.at[wh._id] ?? 0) : []), [store, wh]);
   const avail = useMemo(() => new Map(options.map((o) => [o.key, o.max ?? 0])), [options]);
 
@@ -102,7 +110,7 @@ export function DistributeDialog({
           </span>
           <div className="min-w-0">
             <h2 className="text-lg font-semibold leading-tight">Allocate stock to field staff</h2>
-            <p className="text-xs text-zinc-500">From a distribution warehouse - only what it holds, shared across everyone below.</p>
+            <p className="text-xs text-zinc-500">From the warehouse you choose - only what it holds, shared across everyone below.</p>
           </div>
           <button onClick={onClose} className="ml-auto shrink-0 rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900" aria-label="Close">
             <X size={18} />
@@ -113,16 +121,16 @@ export function DistributeDialog({
           {loadError ? <p className="text-sm text-red-600">{loadError}</p> : null}
           {!store ? (
             <LoadingBlock fill={false} />
-          ) : !dists.length ? (
-            <p className="text-sm text-zinc-500">No distribution warehouse is open. Open one under Warehouses first.</p>
+          ) : !whs.length ? (
+            <p className="text-sm text-zinc-500">No warehouse is open. Open one under Warehouses first.</p>
           ) : (
             <>
               <WarehousePicker
-                warehouses={dists}
+                warehouses={whs}
                 value={wh?._id ?? ""}
                 onChange={setWhPick}
                 label="Allocate from"
-                disabledReason={(w) => (w.totals.units > 0 ? null : "Holds no stock - transfer some in first")}
+                disabledReason={(w) => (w.totals.units > 0 ? null : "Holds no stock - add or transfer some in first")}
               />
               {rows.map((r, ri) => (
                 <div key={r.key} className="rounded-2xl border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
@@ -164,7 +172,7 @@ export function DistributeDialog({
                       errors={errors}
                       clear={clear}
                       maxOf={leftFor}
-                      emptyText={`${wh?.name ?? "This warehouse"} holds no stock to allocate. Transfer stock in first.`}
+                      emptyText={`${wh?.name ?? "This warehouse"} holds no stock to allocate. Add stock to it or transfer some in first.`}
                     />
                   </div>
                 </div>

@@ -1396,7 +1396,7 @@ export type StockLine = {
   value: number;
 };
 
-/** main: receives from suppliers (Gokak). distribution: allocates to field staff (Chamarajanagar). */
+/** main: the central store (Gokak). distribution: nearest the field staff (Chamarajanagar). Both receive and allocate. */
 export type WarehouseKind = "main" | "distribution";
 
 /** What a warehouse (or all of them) took in, sent out and holds. */

@@ -50,8 +50,8 @@ const MAX_QTY = 100000;
 
 export const KIND_LABEL: Record<WarehouseKind, string> = { main: "Main warehouse", distribution: "Distribution" };
 export const KIND_HINT: Record<WarehouseKind, string> = {
-  main: "Receives from suppliers, sends to distribution",
-  distribution: "Allocates to field staff, takes returns",
+  main: "Central store, can also allocate to field staff",
+  distribution: "Serves field staff, can also receive from suppliers",
 };
 
 /** One product and size that can go on a line. `max` = how many are available (null = no limit). */
@@ -476,21 +476,21 @@ type AnyEntry = StockEntryType | StoreEntryType;
 const ENTRY_META: Record<AnyEntry, { label: string; help: string; mode: QtyMode; icon: typeof Truck; tone: string }> = {
   receive: {
     label: "Receive from supplier",
-    help: "Stock delivered by a supplier or the company. Comes in only at a main warehouse.",
+    help: "Stock delivered by a supplier or the company, into the warehouse you choose.",
     mode: "in",
     icon: PackagePlus,
     tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
   },
   issue: {
     label: "Allocate",
-    help: "Give stock to this person from a distribution warehouse. Only what the warehouse holds is offered.",
+    help: "Give stock to this person from the warehouse you choose. Only what the warehouse holds is offered.",
     mode: "out",
     icon: Split,
     tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
   },
   return: {
     label: "Return",
-    help: "Stock they hand back into a distribution warehouse. Only what they hold is offered.",
+    help: "Stock they hand back into the warehouse you choose. Only what they hold is offered.",
     mode: "out",
     icon: Undo2,
     tone: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
@@ -553,11 +553,18 @@ export function EntryDialog({
   const meta = ENTRY_META[active];
 
   const whs = useMemo(() => (store?.warehouses ?? []).filter((w) => w.active), [store]);
-  const fits = (w: Warehouse) =>
-    active === "receive" ? w.kind === "main" : active === "issue" || active === "return" ? w.kind === "distribution" : true;
+  const toStaff = active === "issue" || active === "return";
   const [whPick, setWhPick] = useState(target.kind === "store" ? (target.warehouse ?? "") : "");
-  const whNeeded = target.kind === "store" || active === "issue" || active === "return";
-  const wh = whNeeded ? whs.find((w) => w._id === whPick && fits(w)) ?? whs.find(fits) ?? null : null;
+  const whNeeded = target.kind === "store" || toStaff;
+  // Any open warehouse can be picked; staff entries start on a distribution one (with stock, when allocating).
+  const whDefault =
+    (active === "issue"
+      ? whs.find((w) => w.kind === "distribution" && w.totals.units > 0) ?? whs.find((w) => w.totals.units > 0)
+      : undefined) ??
+    (toStaff ? whs.find((w) => w.kind === "distribution") : undefined) ??
+    whs[0] ??
+    null;
+  const wh = whNeeded ? whs.find((w) => w._id === whPick) ?? whDefault : null;
 
   const options = useMemo<Opt[]>(() => {
     if (!products || !store) return [];
@@ -575,8 +582,9 @@ export function EntryDialog({
   const [error, setError] = useState<string | null>(null);
   const { errors, check, clear } = useErrors();
 
-  // A new type or warehouse offers different products: start the lines again.
-  const scope = `${active}|${wh?._id ?? ""}`;
+  // A new type offers different products, and so does a new warehouse when the
+  // lines come from what it holds: start the lines again.
+  const scope = `${active}|${active === "issue" || active === "adjust" ? (wh?._id ?? "") : ""}`;
   const [seenScope, setSeenScope] = useState(scope);
   if (seenScope !== scope) {
     setSeenScope(scope);
@@ -618,7 +626,7 @@ export function EntryDialog({
 
   const empty =
     active === "issue"
-      ? `${wh?.name ?? "This warehouse"} holds no stock to allocate. Transfer stock in from a main warehouse first.`
+      ? `${wh?.name ?? "This warehouse"} holds no stock to allocate. Add stock to it or transfer some in first.`
       : active === "return"
         ? `${target.kind === "staff" ? target.name : "They"} hold no stock to return.`
         : active === "adjust" && target.kind === "staff"
@@ -677,14 +685,8 @@ export function EntryDialog({
                   setWhPick(id);
                   clear("wh");
                 }}
-                label={active === "issue" ? "Allocate from" : active === "return" ? "Return into" : "Warehouse"}
-                disabledReason={(w) =>
-                  fits(w)
-                    ? null
-                    : active === "receive"
-                      ? "Receives transfers only - not from suppliers"
-                      : "Does not deal with field staff"
-                }
+                label={active === "issue" ? "Allocate from" : active === "return" ? "Return into" : active === "receive" ? "Add stock to" : "Warehouse"}
+                disabledReason={(w) => (active === "issue" && w.totals.units <= 0 ? "Holds no stock - add or transfer some in first" : null)}
               />
               <FieldError message={errors.wh} />
             </div>
@@ -771,7 +773,7 @@ export function TransferDialog({ onClose, onSaved }: { onClose: () => void; onSa
       icon={Truck}
       tone="bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
       title="Transfer between warehouses"
-      subtitle="Send stock on from the main warehouse to a distribution warehouse - only what the sender holds."
+      subtitle="Move stock from one warehouse to another - only what the sender holds."
       onClose={onClose}
       footer={
         <Footer
@@ -892,7 +894,7 @@ export function WarehousesDialog({ onClose, onSaved }: { onClose: () => void; on
       icon={WarehouseIcon}
       tone="bg-brand-100 text-brand-700 dark:bg-brand-950 dark:text-brand-300"
       title="Warehouses"
-      subtitle="Main warehouses receive from suppliers; distribution warehouses allocate to field staff."
+      subtitle="Every open warehouse can receive from suppliers and allocate to field staff."
       onClose={onClose}
       footer={
         edit ? (

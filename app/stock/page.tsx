@@ -78,7 +78,7 @@ type PeopleSort = "name" | "inHand" | "value" | "sold" | "amount" | "through";
 type DialogState =
   | { kind: "entry"; target: EntryTarget; type: "receive" | "adjust" | "issue" | "return" | "opening" }
   | { kind: "transfer" }
-  | { kind: "distribute" }
+  | { kind: "distribute"; warehouse?: string }
   | { kind: "warehouses" }
   | null;
 
@@ -143,10 +143,10 @@ function WarehouseCard({
   const t = w.totals;
   const main = w.kind === "main";
   const rows: { label: string; value: number; sign: 1 | -1 | 0; icon: typeof Truck; show: boolean }[] = [
-    { label: "From suppliers", value: t.received, sign: 1, icon: PackagePlus, show: main || t.received > 0 },
+    { label: "From suppliers", value: t.received, sign: 1, icon: PackagePlus, show: true },
     { label: "Transferred in", value: t.transferIn, sign: 1, icon: Truck, show: !main || t.transferIn > 0 },
     { label: "Transferred out", value: t.transferOut, sign: -1, icon: Truck, show: main || t.transferOut > 0 },
-    { label: "Allocated to staff", value: t.issued, sign: -1, icon: Split, show: !main || t.issued > 0 },
+    { label: "Allocated to staff", value: t.issued, sign: -1, icon: Split, show: true },
     { label: "Returned by staff", value: t.returned, sign: 1, icon: Undo2, show: !main || t.returned > 0 },
     { label: "Corrections", value: t.adjusted, sign: 0, icon: SlidersHorizontal, show: t.adjusted !== 0 },
   ];
@@ -232,7 +232,7 @@ function WarehouseCard({
       </dl>
 
       <div className="mt-auto flex flex-wrap gap-1.5 border-t border-zinc-100 px-4 py-3 dark:border-zinc-800">
-        {w.active && perm.add && main && (
+        {w.active && perm.add && (
           <button onClick={() => onAction("receive")} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700">
             <PackagePlus size={13} /> Add stock
           </button>
@@ -242,7 +242,7 @@ function WarehouseCard({
             <Truck size={13} /> Transfer
           </button>
         )}
-        {w.active && perm.add && !main && (
+        {w.active && perm.add && (
           <button
             onClick={() => onAction("allocate")}
             disabled={t.units <= 0}
@@ -472,7 +472,7 @@ function StockPortal() {
 
   const act = (w: Warehouse, a: "receive" | "transfer" | "allocate" | "adjust") => {
     if (a === "transfer") setDialog({ kind: "transfer" });
-    else if (a === "allocate") setDialog({ kind: "distribute" });
+    else if (a === "allocate") setDialog({ kind: "distribute", warehouse: w._id });
     else setDialog({ kind: "entry", target: { kind: "store", warehouse: w._id }, type: a });
   };
 
@@ -571,12 +571,11 @@ function StockPortal() {
               label="Received from suppliers"
               value={`${qty(store.totals.received)} pcs`}
               hint={store.since ? `since ${fmtDate(store.since)}` : "nothing received yet"}
-              bar={{ pct: pctOf(store.totals.transferIn, store.totals.received), label: "sent on to distribution" }}
-              about="Every piece delivered by suppliers into a main warehouse, and where it has gone since."
+              bar={{ pct: pctOf(store.totals.transferIn, store.totals.received), label: "moved between warehouses" }}
+              about="Every piece delivered by suppliers into the warehouses, and where it has gone since."
               align="right"
               rows={[
-                ...mains.map((w) => ({ label: `Into ${w.name}`, value: pcs(w.totals.received) })),
-                ...dists.filter((w) => w.totals.received).map((w) => ({ label: `Into ${w.name} (before warehouses)`, value: pcs(w.totals.received), tone: "muted" as const })),
+                ...warehouses.map((w) => ({ label: `Into ${w.name}`, value: pcs(w.totals.received) })),
                 { label: "Received in total", value: pcs(store.totals.received), strong: true },
                 { label: "Deliveries recorded", value: qty(k("receive").entries) },
                 { label: "Transfers between warehouses", value: `${qty(k("transfer").entries)} · ${pcs(store.totals.transferIn)}`, divider: true },
@@ -594,9 +593,9 @@ function StockPortal() {
               value={`${qty(field.allocated)} pcs`}
               hint={`across ${field.started} field person${field.started === 1 ? "" : "s"}`}
               bar={{ pct: pctOf(field.sold, field.allocated), label: "of allocated stock sold" }}
-              about="Everything handed to field staff - allocated from a distribution warehouse or their opening count - less what came back."
+              about="Everything handed to field staff - allocated from a warehouse or their opening count - less what came back."
               rows={[
-                ...dists.map((w) => ({ label: `From ${w.name}`, value: `+${qty(w.totals.issued)}` })),
+                ...warehouses.map((w) => ({ label: `From ${w.name}`, value: `+${qty(w.totals.issued)}` })),
                 { label: "Opening counts", value: `+${qty(Math.abs(k("opening").qty))}` },
                 { label: "Returned to warehouses", value: `−${qty(Math.abs(k("return").qty))}` },
                 { label: "Staff adjustments", value: signed(k("adjust").qty), tone: k("adjust").qty < 0 ? "bad" : undefined },
@@ -663,7 +662,7 @@ function StockPortal() {
             </div>
             <div className="scroll-thin flex items-stretch gap-1 overflow-x-auto pb-1">
               <Stage icon={Factory} tone="bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300" title="Suppliers" sub="delivered in" value={pcs(store.totals.received)} />
-              <Arrow label={qty(sumWh(mains, (t) => t.received))} />
+              <Arrow label={qty(store.totals.received)} />
               {mains.map((w) => (
                 <Stage
                   key={w._id}
@@ -685,7 +684,7 @@ function StockPortal() {
                   value={pcs(w.totals.units)}
                 />
               ))}
-              <Arrow label={qty(sumWh(dists, (t) => t.issued - t.returned))} />
+              <Arrow label={qty(store.totals.issued - store.totals.returned)} />
               <Stage
                 icon={Users}
                 tone="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
@@ -803,10 +802,10 @@ function StockPortal() {
                       {viewWh ? (
                         <tr>
                           <th>Product</th>
-                          <th className="num">{viewWh.kind === "main" ? "Received" : "Came in"}</th>
+                          <th className="num">Came in</th>
                           <th className="num">Sent out</th>
-                          {viewWh.kind === "distribution" && <th className="num">To staff</th>}
-                          {viewWh.kind === "distribution" && <th className="num">Returned</th>}
+                          <th className="num">To staff</th>
+                          <th className="num">Returned</th>
                           <th className="num">In stock</th>
                           <th className="num">Value</th>
                         </tr>
@@ -847,8 +846,8 @@ function StockPortal() {
                               <>
                                 <td className="num">{qty(l.received + l.transferIn) || "—"}</td>
                                 <td className="num">{l.transferOut ? qty(l.transferOut) : "—"}</td>
-                                {viewWh.kind === "distribution" && <td className="num">{l.issued ? qty(l.issued) : "—"}</td>}
-                                {viewWh.kind === "distribution" && <td className="num">{l.returned ? qty(l.returned) : "—"}</td>}
+                                <td className="num">{l.issued ? qty(l.issued) : "—"}</td>
+                                <td className="num">{l.returned ? qty(l.returned) : "—"}</td>
                               </>
                             ) : (
                               warehouses.map((w) => (
@@ -888,8 +887,8 @@ function StockPortal() {
                             <>
                               <td className="num">{qty(sumLines((l) => l.received + l.transferIn))}</td>
                               <td className="num">{qty(sumLines((l) => l.transferOut))}</td>
-                              {viewWh.kind === "distribution" && <td className="num">{qty(sumLines((l) => l.issued))}</td>}
-                              {viewWh.kind === "distribution" && <td className="num">{qty(sumLines((l) => l.returned))}</td>}
+                              <td className="num">{qty(sumLines((l) => l.issued))}</td>
+                              <td className="num">{qty(sumLines((l) => l.returned))}</td>
                             </>
                           ) : (
                             warehouses.map((w) => (
@@ -1260,6 +1259,7 @@ function StockPortal() {
 
       {dialog?.kind === "distribute" && (
         <DistributeDialog
+          warehouse={dialog.warehouse}
           staff={(rows ?? []).map((r) => ({ _id: r._id, name: r.name, mobile: r.mobile }))}
           onClose={() => setDialog(null)}
           onSaved={saved}

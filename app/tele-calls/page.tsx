@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CalendarClock, History, MessageSquareText, Search } from "lucide-react";
 
-import { api, type PlaceFilter, type TeleCall, type TeleCallStatus, type TeleCallTab, type TeleCallsPage } from "../lib/api";
+import { api, type CallDirection, type PlaceFilter, type TeleCall, type TeleCallStatus, type TeleCallTab, type TeleCallsPage } from "../lib/api";
 import { useDateRange } from "../lib/date-range";
 import { ScreenFilters } from "../components/date-range-filter";
 import { PlaceFilters } from "../components/place-filter";
@@ -15,6 +15,7 @@ import { EnquiryFollowUpDialog, EnquiryStatusPill } from "../components/enquiry-
 import {
   CALL_RESULTS,
   CallStatusPill,
+  DirectionPill,
   OutcomePill,
   SatisfactionPill,
   Stars,
@@ -63,6 +64,8 @@ export default function TeleCallsPage() {
   /** How the call ended (Completed, Failed…) and who made it (their id). */
   const [status, setStatus] = useState<"" | TeleCallStatus>("");
   const [telecaller, setTelecaller] = useState("");
+  /** Farmers calling us, or us calling them. */
+  const [direction, setDirection] = useState<"" | CallDirection>("");
   const [reloadKey, setReloadKey] = useState(0);
   const [open, setOpen] = useState<TeleCall | null>(null);
   /** An enquiry follow-up opened from the Follow-up tab. */
@@ -84,7 +87,7 @@ export default function TeleCallsPage() {
     const t = setTimeout(() => {
       setLoading(true);
       api
-        .listTeleCalls({ tab, search: query || undefined, status: status || undefined, telecaller: telecaller || undefined, ...place, from: from || undefined, to: to || undefined, page, limit: PAGE_SIZE })
+        .listTeleCalls({ tab, search: query || undefined, status: status || undefined, telecaller: telecaller || undefined, direction: direction || undefined, ...place, from: from || undefined, to: to || undefined, page, limit: PAGE_SIZE })
         .then((r) => {
           setData(r);
           setError(null);
@@ -93,7 +96,7 @@ export default function TeleCallsPage() {
         .finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(t);
-  }, [tab, query, status, telecaller, place, from, to, page, reloadKey]);
+  }, [tab, query, status, telecaller, direction, place, from, to, page, reloadKey]);
 
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -113,11 +116,12 @@ export default function TeleCallsPage() {
           The tabs below are views, not filters, so they stay here. */}
       <ScreenFilters
         onClear={
-          query || status || telecaller || placeOn
+          query || status || telecaller || direction || placeOn
             ? () => {
                 setQuery("");
                 setStatus("");
                 setTelecaller("");
+                setDirection("");
                 setPlace({});
                 setPage(1);
               }
@@ -139,6 +143,22 @@ export default function TeleCallsPage() {
               className="h-9 w-full rounded-lg border border-zinc-300 bg-transparent pl-9 pr-3 text-sm dark:border-zinc-700"
             />
           </div>
+        </div>
+        <div className="filter-field">
+          <span className="filter-label">Direction</span>
+          <Select
+            aria-label="Direction"
+            value={direction}
+            onChange={(e) => {
+              setDirection(e.target.value as "" | CallDirection);
+              setPage(1);
+            }}
+            className="w-full"
+          >
+            <option value="">Incoming & outgoing</option>
+            <option value="inbound">Incoming</option>
+            <option value="outbound">Outgoing</option>
+          </Select>
         </div>
         <div className="filter-field">
           <span className="filter-label">Call</span>
@@ -215,7 +235,11 @@ export default function TeleCallsPage() {
                   {n != null && <span className="rounded-full bg-zinc-100 px-1.5 text-xs tabular-nums text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">{n}</span>}
                 </span>
                 <span className="hidden truncate text-xs text-zinc-500 sm:block">
-                  {t.key === "followup" && data ? `${data.followUps.overdue} overdue · ${data.followUps.today} today` : t.hint}
+                  {t.key === "followup" && data
+                    ? `${data.followUps.overdue} overdue · ${data.followUps.today} today`
+                    : t.key === "recent" && data?.directions
+                      ? `${data.directions.incoming} incoming (${data.directions.missed} missed) · ${data.directions.outgoing} outgoing`
+                      : t.hint}
                 </span>
               </span>
             </button>
@@ -247,7 +271,7 @@ export default function TeleCallsPage() {
               {!loading && rows.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-zinc-500">
-                    {placeOn || from || to || query || status || telecaller
+                    {placeOn || from || to || query || status || telecaller || direction
                       ? "No calls match these filters."
                       : tab === "followup" ? "No follow-ups set." : tab === "feedback" ? "No feedback noted yet." : "No calls yet. Call a lead from the Leads page."}
                   </td>
@@ -316,7 +340,10 @@ export default function TeleCallsPage() {
                       <td className="whitespace-nowrap text-zinc-600 dark:text-zinc-400">{fmtWhen(c.startedAt)}</td>
                     )}
                     <td className="whitespace-nowrap">
-                      <CallStatusPill status={c.status} />
+                      <div className="flex items-center gap-1">
+                        <DirectionPill direction={c.direction} />
+                        <CallStatusPill status={c.status} direction={c.direction} />
+                      </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
                         {c.durationSec > 0 && fmtDuration(c.durationSec)}
                       </div>

@@ -298,6 +298,7 @@ export type TeleMeetupFarmersPage = {
   calling: { configured: boolean; missing: string[] };
 };
 
+export type CallDirection = "inbound" | "outbound";
 export type TeleCall = {
   _id: string;
   /**
@@ -306,6 +307,8 @@ export type TeleCall = {
    * telecallerName is who asked for it). Absent on an older backend = 'call'.
    */
   kind?: "call" | "enquiry";
+  /** inbound: the farmer called our Exotel number (toPhone is still theirs). Absent on an older backend = outbound. */
+  direction?: CallDirection;
   /** Enquiry follow-ups: the departments the farmer asked about. */
   departments?: string[];
   leadId: string | null;
@@ -346,6 +349,8 @@ export type TeleCallsPage = {
   items: TeleCall[];
   total: number;
   counts: Record<TeleCallTab, number>;
+  /** Of the calls in Recent. Missing on an older backend. */
+  directions?: { incoming: number; missed: number; outgoing: number };
   followUps: { overdue: number; today: number };
   /** Every district / taluk / village the calls reach, for the filters. */
   places?: LeadPlace[];
@@ -2130,7 +2135,7 @@ export const api = {
     }>(`/api/tele-calls/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** Who a follow-up's Field executive dropdown starts on: who onboarded the farmer, by default. */
   teleCallExecutive: (id: string) => json<ExecutiveSuggestion>(`/api/tele-calls/${id}/executive`),
-  listTeleCalls: (params: { tab: TeleCallTab; search?: string; status?: TeleCallStatus; telecaller?: string; from?: string; to?: string; page?: number; limit?: number } & PlaceFilter) => {
+  listTeleCalls: (params: { tab: TeleCallTab; search?: string; status?: TeleCallStatus; telecaller?: string; direction?: CallDirection; from?: string; to?: string; page?: number; limit?: number } & PlaceFilter) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return json<TeleCallsPage>(`/api/tele-calls?${q.toString()}`);

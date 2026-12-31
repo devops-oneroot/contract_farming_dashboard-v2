@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, Phone, PhoneCall, PhoneOff, Save, Star, ThumbsDown, ThumbsUp, UserCheck, X } from "lucide-react";
+import { CalendarClock, Phone, PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Save, Star, ThumbsDown, ThumbsUp, UserCheck, X } from "lucide-react";
 
 import {
   api,
+  type CallDirection,
   type ExecutiveSuggestion,
   type Person,
   type Satisfaction,
@@ -45,8 +46,28 @@ const STATUS: Record<TeleCallStatus, { label: string; cls: string; live?: boolea
 export const CALL_RESULTS = (["completed", "failed", "no_answer", "busy", "canceled"] as const).map((key) => ({ key, label: STATUS[key].label }));
 export const isLive = (s: TeleCallStatus) => !!STATUS[s]?.live;
 
-export function CallStatusPill({ status }: { status: TeleCallStatus }) {
-  const s = STATUS[status] ?? STATUS.initiated;
+/** An incoming call nobody picked up. */
+const MISSED = { label: "Missed", cls: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300", live: false };
+
+/** Whether the farmer called us or we called them. */
+export function DirectionPill({ direction }: { direction?: CallDirection }) {
+  const incoming = direction === "inbound";
+  const Icon = incoming ? PhoneIncoming : PhoneOutgoing;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+        incoming
+          ? "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
+          : "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
+      }`}
+    >
+      <Icon size={12} /> {incoming ? "Incoming" : "Outgoing"}
+    </span>
+  );
+}
+
+export function CallStatusPill({ status, direction }: { status: TeleCallStatus; direction?: CallDirection }) {
+  const s = direction === "inbound" && !isLive(status) && status !== "completed" ? MISSED : (STATUS[status] ?? STATUS.initiated);
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${s.cls}`}>
       {s.live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
@@ -333,7 +354,8 @@ export function TeleCallDialog({
               {place ? ` · ${place}` : ""}
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-              <CallStatusPill status={call.status} />
+              <DirectionPill direction={call.direction} />
+              <CallStatusPill status={call.status} direction={call.direction} />
               {call.durationSec > 0 && <span>{fmtDuration(call.durationSec)}</span>}
               <span>{fmtWhen(call.startedAt)}</span>
               {call.isMock && <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] uppercase text-zinc-500 dark:bg-zinc-900">Test data</span>}

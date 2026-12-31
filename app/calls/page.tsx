@@ -121,6 +121,7 @@ export default function CallsPage() {
                       // demand, and its file can go through the player's sound controls.
                       <AudioPlayer
                         compact
+                        transcript={{ kind: "call_log", id: l._id }}
                         src={`${API_URL}/api/plivo/recording-audio/${l._id}`}
                         fallbackSeconds={l.duration || 0}
                         title={`${l.agronomist?.name ?? "Agronomist"} → ${l.farmerName || "Farmer"}`}

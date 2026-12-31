@@ -782,7 +782,7 @@ export default function FarmerDetailPage() {
                     : ""}
                 </span>
               </div>
-              <AudioPlayer src={farmer.onboardingAudioUrl} fallbackSeconds={farmer.onboardingAudioSeconds ?? 0} />
+              <AudioPlayer src={farmer.onboardingAudioUrl} fallbackSeconds={farmer.onboardingAudioSeconds ?? 0} title={farmer.name} subtitle="Onboarding recording" transcript={{ kind: "onboarding", id: farmer._id }} />
             </div>
           ) : null}
         </section>

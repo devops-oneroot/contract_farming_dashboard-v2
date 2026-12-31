@@ -209,6 +209,7 @@ export function EnquiryCallDialog({
                   <div className="mb-1 text-xs font-medium text-zinc-500">Recording</div>
                   <AudioPlayer
                     src={api.teleCallRecordingUrl(active._id)}
+                    transcript={{ kind: "tele_call", id: active._id }}
                     fallbackSeconds={active.durationSec}
                     title={farmer.name || "Call recording"}
                     subtitle={`Call on ${fmtWhen(active.startedAt)}`}
@@ -246,6 +247,7 @@ export function EnquiryCallDialog({
                       <div className="mt-2">
                         <AudioPlayer
                           src={api.teleCallRecordingUrl(c._id)}
+                          transcript={{ kind: "tele_call", id: c._id }}
                           fallbackSeconds={c.durationSec}
                           title={farmer.name || "Call recording"}
                           subtitle={`Call on ${fmtWhen(c.startedAt)}${c.telecallerName ? ` by ${c.telecallerName}` : ""}`}

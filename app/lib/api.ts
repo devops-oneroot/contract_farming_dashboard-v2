@@ -1296,6 +1296,25 @@ export type StockSummaryRow = {
   soldAmount: number;
 };
 
+/** What a transcript was made from; the id beside it is that record's (a farmer's, for onboarding). */
+export type TranscriptKind = "tele_call" | "call_log" | "recording" | "onboarding" | "disease_report";
+/** What a list shows of a transcript. */
+export type TranscriptBrief = { summary: string; result: string };
+/** A recording as English text, split by speaker, with a summary. */
+export type Transcript = TranscriptBrief & {
+  text: string;
+  /** Empty when the recording was too long to split, or nobody spoke. */
+  turns: { speaker: "staff" | "farmer"; text: string }[];
+  details: { label: string; value: string }[];
+  nextStep: string;
+  language: string;
+  staffName: string;
+  farmerName: string;
+  createdAt: string;
+  updatedAt: string;
+};
+type TranscriptAnswer = { transcript: Transcript | null; configured: boolean };
+
 /** A voice recording made in the app (Quick actions > Recording). */
 export type FieldRecording = {
   _id: string;
@@ -2133,6 +2152,15 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return json<FeedbacksPage>(`/api/feedbacks?${q.toString()}`);
   },
+  // Transcripts show their own progress, so they skip the page's loader bar (jsonRequest, not json).
+  /** Which of these recordings have a transcript, for lists. */
+  transcriptBriefs: (kind: TranscriptKind, ids: string[]) =>
+    jsonRequest<{ items: Record<string, TranscriptBrief> }>(`/api/transcripts?kind=${kind}&ids=${ids.join(",")}`),
+  /** The saved transcript, or null when it has not been made. */
+  getTranscript: (kind: TranscriptKind, id: string) => jsonRequest<TranscriptAnswer>(`/api/transcripts/${kind}/${id}`),
+  /** Transcribe now (up to a minute or two); `force` redoes a saved one. */
+  createTranscript: (kind: TranscriptKind, id: string, force = false) =>
+    jsonRequest<TranscriptAnswer>(`/api/transcripts/${kind}/${id}${force ? "?force=1" : ""}`, { method: "POST" }),
   /** Plays in an <audio> tag; streamed through the backend from Exotel. */
   teleCallRecordingUrl: (id: string) => `${API_URL}/api/exotel/recording/${id}`,
   /** Roles page: add, edit (name, description, colour, access) and delete a role. */

@@ -323,7 +323,7 @@ export default function TeleCallsPage() {
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
                       {c.hasRecording ? (
-                        <AudioPlayer compact src={api.teleCallRecordingUrl(c._id)} fallbackSeconds={c.durationSec} title={c.leadName || "Call recording"} subtitle={`Call on ${fmtWhen(c.startedAt)}`} />
+                        <AudioPlayer compact transcript={{ kind: "tele_call", id: c._id }} src={api.teleCallRecordingUrl(c._id)} fallbackSeconds={c.durationSec} title={c.leadName || "Call recording"} subtitle={`Call on ${fmtWhen(c.startedAt)}`} />
                       ) : (
                         <span className="text-xs text-zinc-400">{c.status === "completed" ? "Coming…" : "-"}</span>
                       )}

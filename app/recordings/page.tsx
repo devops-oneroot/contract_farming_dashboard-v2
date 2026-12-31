@@ -235,7 +235,14 @@ export default function RecordingsPage() {
                       </div>
                     </td>
                     <td>
-                      <AudioPlayer src={r.audioUrl} compact fallbackSeconds={r.audioSeconds} />
+                      <AudioPlayer
+                        src={r.audioUrl}
+                        compact
+                        fallbackSeconds={r.audioSeconds}
+                        title={r.farmer?.name || label(r.reason)}
+                        subtitle={`Recorded ${when.date} ${when.time}${r.user?.name ? ` by ${r.user.name}` : ""}`}
+                        transcript={{ kind: "recording", id: r._id }}
+                      />
                     </td>
                   </tr>
                 );

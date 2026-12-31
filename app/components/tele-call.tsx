@@ -383,7 +383,7 @@ export function TeleCallDialog({
           {call.hasRecording && (
             <div>
               <div className="mb-1 text-xs font-medium text-zinc-500">Recording</div>
-              <AudioPlayer src={api.teleCallRecordingUrl(call._id)} fallbackSeconds={call.durationSec} title={call.leadName || "Call recording"} subtitle={`Call on ${fmtWhen(call.startedAt)}`} />
+              <AudioPlayer transcript={{ kind: "tele_call", id: call._id }} src={api.teleCallRecordingUrl(call._id)} fallbackSeconds={call.durationSec} title={call.leadName || "Call recording"} subtitle={`Call on ${fmtWhen(call.startedAt)}`} />
             </div>
           )}
 

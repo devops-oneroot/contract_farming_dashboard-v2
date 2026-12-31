@@ -722,6 +722,9 @@ export function PeopleTable({ role }: { role: "farmer" | "agronomist" }) {
                           src={p.onboardingAudioUrl}
                           compact
                           fallbackSeconds={p.onboardingAudioSeconds ?? 0}
+                          title={p.name}
+                          subtitle="Onboarding recording"
+                          transcript={{ kind: "onboarding", id: p._id }}
                         />
                       ) : (
                         <span className="text-xs text-zinc-400">—</span>

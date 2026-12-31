@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download, Play } from "lucide-react";
 
 import { AudioStudioDialog, clock, downloadUrl } from "./audio-studio";
+import { TranscriptButton, type TranscriptRef } from "./transcript";
 
 /**
  * A recording's play button. Clicking it opens the player popup
@@ -11,7 +12,8 @@ import { AudioStudioDialog, clock, downloadUrl } from "./audio-studio";
  * Treble / Pitch controls while it plays.
  *
  * `compact` keeps only play + length, for tables. `title` / `subtitle` head
- * the popup, e.g. who was called and when.
+ * the popup, e.g. who was called and when. `transcript` says which recording
+ * this is, and adds its Transcribe button underneath.
  */
 export function AudioPlayer({
   src,
@@ -19,6 +21,7 @@ export function AudioPlayer({
   fallbackSeconds = 0,
   title,
   subtitle,
+  transcript,
 }: {
   src: string;
   compact?: boolean;
@@ -26,6 +29,7 @@ export function AudioPlayer({
   fallbackSeconds?: number;
   title?: string;
   subtitle?: string;
+  transcript?: TranscriptRef;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -70,6 +74,12 @@ export function AudioPlayer({
           <Download size={14} />
         </a>
       </div>
+
+      {transcript && (
+        <div className="mt-1.5">
+          <TranscriptButton of={transcript} src={src} title={title} subtitle={subtitle} />
+        </div>
+      )}
 
       {open && (
         <AudioStudioDialog

@@ -205,7 +205,7 @@ export default function DiseaseReportsPage() {
                     <div className="mb-1 flex items-center gap-1 text-xs text-zinc-500">
                       <Mic size={12} /> Voice note
                     </div>
-                    <AudioPlayer src={r.voiceNoteUrl} fallbackSeconds={r.voiceNoteSeconds ?? 0} />
+                    <AudioPlayer src={r.voiceNoteUrl} fallbackSeconds={r.voiceNoteSeconds ?? 0} title="Voice note" transcript={{ kind: "disease_report", id: r._id }} />
                   </div>
                 ) : null}
 
